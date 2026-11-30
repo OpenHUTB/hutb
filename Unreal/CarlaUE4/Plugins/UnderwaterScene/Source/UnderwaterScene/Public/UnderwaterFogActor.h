@@ -39,6 +39,14 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Underwater|Fog")
     UExponentialHeightFogComponent* Fog;
 
+    /** 水面高度（cm）。相机 Z 低于该值时启用雾，默认 Town10HD 水面 +800cm。 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Underwater|Depth Gate")
+    float WaterLevelZ = 800.0f;
+
+    /** 迟滞带宽度（cm），防止相机在阈值附近抖动时反复启停。 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Underwater|Depth Gate")
+    float Hysteresis = 50.0f;
+
     /** 雾密度。越大越浑，0.02 约等于能见度数十米。 */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Underwater|Fog")
     float FogDensity = 0.02f;
@@ -65,4 +73,18 @@ public:
 
 protected:
     virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+
+private:
+    /** 根据当前视角相机 Z 与水位/迟滞带更新门控状态。 */
+    void UpdateDepthGate();
+    void ApplyDepthGateState();
+
+    /** BeginPlay（或首次 Tick）时缓存组件实际密度，避免硬编码恢复值。 */
+    float CachedFogDensity = 0.0f;
+    bool bFogDensityCached = false;
+
+    bool bIsUnderwater = false;
+    bool bGateInitialized = false;
 };
