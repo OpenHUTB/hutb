@@ -36,9 +36,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Underwater|PostProcess")
     bool bAutoAssignUnderwaterMaterial = true;
 
-    /** 水面高度（cm）。相机 Z 低于该值时启用后处理，默认 Town10HD 水面 +800cm。 */
+    /** 水面高度（cm）。相机 Z 低于该值时启用后处理，默认 Town10HD 实测上层水面 Z=-200cm。 */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Underwater|Depth Gate")
-    float WaterLevelZ = 800.0f;
+    float WaterLevelZ = -200.0f;
 
     /** 迟滞带宽度（cm），防止相机在阈值附近抖动时反复启停。 */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Underwater|Depth Gate")
