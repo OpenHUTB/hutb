@@ -42,7 +42,7 @@ Workflow Note:
   - For development & automated co-simulation testing: Use .\CarlaAir.ps1.
 
 Options:
-  --vehicle TYPE           Vehicle type to spawn: 'rov' (default) or 'drone'
+  --vehicle TYPE           Vehicle type to spawn: 'drone' (default) or 'rov'
   --res WxH                Window resolution (default: 1280x720)
   --port PORT              CARLA RPC port (default: 2000)
   --quality LEVEL          Quality level: Low, Medium, High, Epic
@@ -278,7 +278,7 @@ function Stop-CarlaAirProcess {
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $mapName = "Town10HD"
-$vehicleType = "rov"
+$vehicleType = "drone"
 $resX = 1280
 $resY = 720
 $carlaPort = 2000
