@@ -31,7 +31,6 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          clean: false        # 保留 Build/ 与 Content 软链，否则每次都被 git clean 删掉，只能判 full
 
       - name: Show files
         run: |
