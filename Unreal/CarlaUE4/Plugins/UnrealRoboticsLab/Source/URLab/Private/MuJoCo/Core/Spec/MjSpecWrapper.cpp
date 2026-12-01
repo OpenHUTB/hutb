@@ -28,7 +28,9 @@
 #include "MuJoCo/Utils/MjUtils.h"
 
 #include "PhysicsEngine/BodySetup.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
 #include "Utils/IO.h"
 #include "Utils/MeshUtils.h"
 
@@ -229,13 +231,11 @@ TArray<FString> FMujocoSpecWrapper::PrepareMeshForMuJoCo(UStaticMeshComponent* S
     if (!SMC || !SMC->GetStaticMesh()) return ResultNames;
 
     UStaticMesh* Mesh = SMC->GetStaticMesh();
-    UBodySetup* BodySetup = nullptr; // Mesh->GetBodySetup();
-    // if (!BodySetup || BodySetup->TriMeshGeometries.Num() == 0) return ResultNames;
-    if (!BodySetup) return ResultNames;
 
+    // 三角形数据在下方通过 UStaticMesh::GetPhysicsTriMeshData() 提取，
+    // 不再依赖 UBodySetup 的物理后端相关成员（UE4.26/PhysX 没有 TriMeshGeometries）。
     FString MeshType = bComplexMeshRequired ? "Complex" : "Simple";
-    UStaticMesh* StaticMesh = Cast<UStaticMesh>(BodySetup->GetOuter());
-    FString BaseAssetName = StaticMesh ? StaticMesh->GetName() : SMC->GetName();
+    FString BaseAssetName = Mesh->GetName();
     FVector Scale = SMC->GetComponentScale();
 
     FString AssetName = BaseAssetName;
@@ -263,112 +263,72 @@ TArray<FString> FMujocoSpecWrapper::PrepareMeshForMuJoCo(UStaticMeshComponent* S
             ResultNames.Add(AssetName);
             return ResultNames;
         }
-    }
-    else
-    {
-        FString FirstSubMeshName = FString::Printf(TEXT("%s_0"), *AssetName);
-        if (mjs_findElement(Spec, mjOBJ_MESH, TCHAR_TO_UTF8(*FirstSubMeshName)))
+
+        // UE 4.26 (PhysX) 的 UBodySetup 没有 TriMeshGeometries / ChaosTriMeshes 成员。
+        // 这里通过 IInterface_CollisionDataProvider 从渲染数据提取三角形，
+        // 不依赖具体的物理后端（Chaos / PhysX）。
+        // 从 UE 的静态网格资产里取出三角形数据，并检查数据是否有效
+        FTriMeshCollisionData CollisionData;
+        if (!Mesh->GetPhysicsTriMeshData(&CollisionData, /*bInUseAllTriData=*/true) ||
+            CollisionData.Vertices.Num() == 0 || CollisionData.Indices.Num() == 0)
         {
-            UE_LOG(LogURLabWrapper, Log, TEXT("Complex Mesh Asset '%s' already exists in Spec. Reusing all parts."), *AssetName);
-            int i = 0;
-            while (true)
-            {
-                FString SubMeshName = FString::Printf(TEXT("%s_%d"), *AssetName, i);
-                if (mjs_findElement(Spec, mjOBJ_MESH, TCHAR_TO_UTF8(*SubMeshName)))
-                {
-                    ResultNames.Add(SubMeshName);
-                    i++;
-                }
-                else
-                {
-                    break;
-                }
-            }
+            UE_LOG(LogURLabWrapper, Warning,
+                TEXT("PrepareMeshForMuJoCo: '%s' has no triangle data (no render LOD or collision sections)."), *AssetName);
             return ResultNames;
         }
-    }
 
-    const int32 GeometryIndex = 0;
-    // // auto& TriGeom; // BodySetup->TriMeshGeometries[GeometryIndex];
-    // auto& Vertices = TriGeom.GetReference()->Particles().X();
-    // 
-    // FString CurrentHash;
-    // bool bLargeIndices = TriGeom.GetReference()->Elements().RequiresLargeIndices();
-    // if (bLargeIndices)
-    // {
-    //     const auto& Indices = TriGeom.GetReference()->Elements().GetLargeIndexBuffer();
-    //     CurrentHash = IO::ComputeMeshHash(Vertices, Indices);
-    // }
+        // 与 MeshUtils::SaveMeshAsOBJSimple 保持相同的坐标约定：
+        // UE 厘米 -> MuJoCo 米，Y 取反，三角形顶点顺序反转。
+        FString OutputString;
+        OutputString.Reserve(CollisionData.Vertices.Num() * 32 + CollisionData.Indices.Num() * 24);
+        for (const FVector& Vertex : CollisionData.Vertices)
+        {
+            OutputString += FString::Printf(TEXT("v %f %f %f\n"), Vertex.X / 100.0, -Vertex.Y / 100.0, Vertex.Z / 100.0);
+        }
+        for (const FTriIndices& Tri : CollisionData.Indices)
+        {
+            OutputString += FString::Printf(TEXT("f %d %d %d\n"), Tri.v2 + 1, Tri.v1 + 1, Tri.v0 + 1);
+        }
+
+        if (!FFileHelper::SaveStringToFile(OutputString, *FullFilePath))
+        {
+            UE_LOG(LogURLabWrapper, Error, TEXT("PrepareMeshForMuJoCo: failed to write '%s'."), *FullFilePath);
+            return ResultNames;
+        }
+
+        ResultNames.Add(AddMeshAsset(AssetName, FullFilePath, Scale));
+        return ResultNames;
+    }
     // else
     // {
-    //     const auto& Indices = TriGeom.GetReference()->Elements().GetSmallIndexBuffer();
-    //     CurrentHash = IO::ComputeMeshHash(Vertices, Indices);
-    // }
-    // CurrentHash += bComplexMeshRequired ? TEXT("_complex") : TEXT("_simple");
-    // if (bComplexMeshRequired)
-    // {
-    //     CurrentHash += FString::Printf(TEXT("_t%.4f"), CoACDThreshold);
-    // }
-    // 
-    // int MeshCount = IO::NumFilesExist(FullFilePath, bComplexMeshRequired);
-    // if (MeshCount > 0)
-    // {
-    //     FString CachedHash = IO::LoadMeshHash(FullFilePath);
-    //     if (CachedHash != CurrentHash)
+    //     FString FirstSubMeshName = FString::Printf(TEXT("%s_0"), *AssetName);
+    //     if (mjs_findElement(Spec, mjOBJ_MESH, TCHAR_TO_UTF8(*FirstSubMeshName)))
     //     {
-    //         UE_LOG(LogURLabWrapper, Log, TEXT("Mesh '%s' has changed (hash mismatch). Re-exporting."), *AssetName);
-    //         IO::DeleteMeshCache(FullFilePath, bComplexMeshRequired);
-    //         MeshCount = 0;
-    //     }
-    // }
-    // 
-    // if (MeshCount == 0)
-    // {
-    //     UE_LOG(LogURLabWrapper, Log, TEXT("Saving mesh geometry for: %s"), *AssetName);
-    // 
-    //     if (bLargeIndices)
-    //     {
-    //         const auto& Indices = TriGeom.GetReference()->Elements().GetLargeIndexBuffer();
-    //         MeshCount = MeshUtils::SaveMesh(FullFilePath, Vertices, Indices, bComplexMeshRequired, CoACDThreshold);
-    //     }
-    //     else
-    //     {
-    //         const auto& Indices = TriGeom.GetReference()->Elements().GetSmallIndexBuffer();
-    //         MeshCount = MeshUtils::SaveMesh(FullFilePath, Vertices, Indices, bComplexMeshRequired, CoACDThreshold);
-    //     }
-    // 
-    //     if (MeshCount == 0)
-    //     {
-    //         UE_LOG(LogURLabWrapper, Error, TEXT("MeshUtils::SaveMesh failed to save any meshes for %s."), *AssetName);
+    //         UE_LOG(LogURLabWrapper, Log, TEXT("Complex Mesh Asset '%s' already exists in Spec. Reusing all parts."), *AssetName);
+    //         int i = 0;
+    //         while (true)
+    //         {
+    //             FString SubMeshName = FString::Printf(TEXT("%s_%d"), *AssetName, i);
+    //             if (mjs_findElement(Spec, mjOBJ_MESH, TCHAR_TO_UTF8(*SubMeshName)))
+    //             {
+    //                 ResultNames.Add(SubMeshName);
+    //                 i++;
+    //             }
+    //             else
+    //             {
+    //                 break;
+    //             }
+    //         }
     //         return ResultNames;
     //     }
-    // 
-    //     IO::SaveMeshHash(FullFilePath, CurrentHash);
     // }
-    // 
-    // FString BaseName = FPaths::GetBaseFilename(FilePath);
-    // FString Directory = FPaths::GetPath(FilePath);
-    // 
-    // if (!bComplexMeshRequired) 
-    // {
-    //     FString sub_file_path = FString::Printf(TEXT("%s/%s.obj"), *Directory, *BaseName);
-    //     ResultNames.Add(AddMeshAsset(AssetName, sub_file_path, Scale));
-    // } 
-    // else
-    // {
-    //     for (int i = 0; i < MeshCount; i++) 
-    //     {
-    //         FString sub_file_path = FString::Printf(TEXT("%s/%s_sub_%d.obj"), *Directory, *BaseName, i);
-    //         FString SubMeshName = FString::Printf(TEXT("%s_%d"), *AssetName, i);
-    //         ResultNames.Add(AddMeshAsset(SubMeshName, sub_file_path, Scale));
-    //     }
-    // }
-    // 
-    return ResultNames; 
+
+    // Complex (CoACD) 路径暂不在此引擎构建上启用：原实现依赖 Chaos 的 TriMeshGeometries。
+    UE_LOG(LogURLabWrapper, Warning,
+        TEXT("PrepareMeshForMuJoCo: complex/CoACD mesh generation is not supported on this engine build (mesh '%s')."),
+        *AssetName);
+    return ResultNames;
 }
-
-
-
 
 
 FString FMujocoSpecWrapper::GetUniqueName(const FString& BaseName, mjtObj Type, const AActor* ContextActor)
