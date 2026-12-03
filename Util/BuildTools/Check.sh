@@ -288,6 +288,13 @@ SERVER_LOG="${CHECK_LOG_DIR}/CarlaUE4_smoke_test_$(date +%Y%m%d_%H%M%S).log"
 # 只保留最近 20 份，避免长期运行占满磁盘
 ls -1t "${CHECK_LOG_DIR}"/CarlaUE4_smoke_test_*.log 2>/dev/null | tail -n +21 | xargs -r rm -f || true
 
+# Ubuntu 24.04 的 NVIDIA 驱动在远程/无头环境用 Vulkan 会报 VK_ERROR_DEVICE_LOST，
+# 必须强制用 OpenGL 渲染；其它系统保持原来的启动参数
+HUTB_RENDER_FLAG=""
+if [ "${HUTB_UBUNTU_2404:-0}" = "1" ]; then
+  HUTB_RENDER_FLAG="-opengl"
+fi
+
 # 重启模拟器（杀掉旧的再起新的）。smoke 每个 Python 版本前都调用一次。
 # 用后台方式启动服务，否则会卡住（对应 bat 的 start）。
 # 防止启动时弹出 Choose Vehicle 导致服务卡住、smoke 测试失败（对应 bat 注释）。
@@ -297,8 +304,8 @@ function restart_unreal_service {
   sleep 5
   pushd "${EXE_DIR}" >/dev/null
     if ! ${IS_DEBUG} ; then
-      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
-      nohup ${EXE_PATH} -RenderOffscreen --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
+      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
     else
       log "Unreal service is launching with command: ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
       nohup ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &

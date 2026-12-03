@@ -63,6 +63,13 @@ export PATH="$UE4_ROOT/Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v1
 
 source $(dirname "$0")/Environment.sh
 
+# Ubuntu 24.04：系统 ld 读不了新版 glibc 的 .relr.dyn，
+# wheel 里的扩展模块统一用引擎 clang++ + lld 链接
+if [ "${HUTB_UBUNTU_2404:-0}" = "1" ]; then
+  export LDSHARED="${CC} -shared -fuse-ld=lld"
+  export LDCXXSHARED="${CXX} -shared -fuse-ld=lld"
+fi
+
 if ! { ${REMOVE_INTERMEDIATE} || ${BUILD_PYTHONAPI} || ${BUILD_PYTHONAPI_WHEEL} ; }; then
   fatal_error "Nothing selected to be done."
 fi

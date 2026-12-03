@@ -1,0 +1,283 @@
+#! /bin/bash
+# CI 入口脚本（GitHub Actions 只调用这里，构建逻辑全部放在仓库中）
+#
+# 设计约束：
+#   1) yml 里只保留调用，不写临时路径（${{ github.workspace }} 每次都不一样）；
+#   2) 不写死用户名/绝对路径，引擎位置默认 $HOME/UnrealEngine_4.26；
+#   3) 需要传给后续 step 的变量通过 $GITHUB_ENV 传递。
+#
+# 子命令：
+#   fix-flags  20.04 job：抹掉 C# 里的 MSVC 参数 /wd4103 并清理 UBT 缓存
+#   prepare    24.04 job：mono / clang 包装 / ld.lld，并导出 UE4_ROOT、LDSHARED 等
+#   mode       24.04 job：判断 full / fast
+#   clean      24.04 job：按 mode 清空或复用已有产物
+#   setup      24.04 job：setup.sh + make setup
+#   editor     24.04 job：编译 CarlaUE4Editor
+#   check      24.04 job：跑 PythonAPI / smoke / vr / air 测试
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT"
+
+source "$ROOT/Util/BuildTools/Ubuntu2404.sh"
+
+set_env() {
+  if [ -n "${GITHUB_ENV:-}" ]; then
+    echo "$1=$2" >> "$GITHUB_ENV"
+  else
+    export "$1=$2"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# 20.04：/wd4103 是 MSVC 专用参数，clang 会把它当成 -w d4103，
+# 这里直接从 .cs 源里抹掉（24.04 由 prepare 里的 clang 包装过滤，不动源码）
+# ---------------------------------------------------------------------------
+fix_flags() {
+  : "${UE4_ROOT:?请先导出 UE4_ROOT}"
+
+  echo "=== 正在抹除 C# 脚本中的 Windows 专属忽略警告参数 (/wd4103) ==="
+  find "$UE4_ROOT/Engine/Source/Programs/UnrealBuildTool" -type f -name "*.cs" -exec sed -i 's#-wd4103##g' {} +
+  find "$UE4_ROOT/Engine/Source/Programs/UnrealBuildTool" -type f -name "*.cs" -exec sed -i 's#/wd4103##g' {} +
+
+  find "$ROOT" -type f -name "*.cs" -exec sed -i 's#-wd4103##g' {} +
+  find "$ROOT" -type f -name "*.cs" -exec sed -i 's#/wd4103##g' {} +
+
+  echo "=== 正在强制重新编译虚幻引擎构建工具 (UBT) ==="
+  rm -f "$UE4_ROOT/Engine/Binaries/DotNET/UnrealBuildTool.exe"
+  ( cd "$UE4_ROOT" && ./GenerateProjectFiles.sh )
+
+  echo "=== 正在物理清空被污染的 Intermediate 缓存 ==="
+  rm -rf "$UE4_ROOT/Engine/Intermediate/Build/Linux/B4D820EA"
+  rm -rf "$ROOT/Unreal/CarlaUE4/Intermediate"
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：一次性环境准备（幂等）
+# ---------------------------------------------------------------------------
+prepare() {
+  if [ "${HUTB_UBUNTU_2404}" != "1" ]; then
+    echo "[prepare] 当前不是 Ubuntu 24.04，跳过工具链适配"
+    return 0
+  fi
+
+  : "${UE4_ROOT:=$HOME/UnrealEngine_4.26}"
+  export UE4_ROOT
+  set_env UE4_ROOT "$UE4_ROOT"
+
+  [ -x "${HUTB_UE4_BIN}/clang++" ] || {
+    echo "找不到引擎 clang++：${HUTB_UE4_BIN}" >&2
+    exit 1
+  }
+
+  # 1) mono：依赖库 > 引擎自带 > 系统
+  local engine_mono="$UE4_ROOT/Engine/Binaries/ThirdParty/Mono/Linux"
+  local mono_src=""
+  local cand
+  for cand in "$ROOT/Build/dependencies/prerequisites/mono" "$HOME/ci-assets/mono"; do
+    if [ -x "$cand/bin/mono" ]; then mono_src="$cand"; break; fi
+  done
+  if [ -n "$mono_src" ]; then
+    echo "[mono] 使用依赖库 mono：$mono_src"
+    mkdir -p "$engine_mono"
+    local d
+    for d in bin etc lib x86_64-unknown-linux-gnu; do
+      [ -d "$mono_src/$d" ] || continue
+      mkdir -p "$engine_mono/$d"
+      cp -a "$mono_src/$d/." "$engine_mono/$d/"
+    done
+    chmod +x "$engine_mono"/bin/* 2>/dev/null || true
+    set_env UE_USE_SYSTEM_MONO 0
+  elif [ -x "$engine_mono/bin/mono" ]; then
+    echo "[mono] 使用引擎自带 mono"
+    set_env UE_USE_SYSTEM_MONO 0
+  else
+    echo "::warning::依赖库与引擎都没有可用 mono，回落系统 mono"
+    set_env UE_USE_SYSTEM_MONO 1
+  fi
+
+  # 2) clang / clang++ 包装：丢弃 MSVC 参数与新版 sysconfig 带进来的不兼容参数。
+  #    UBT 通过 @rsp 传参，/wd4103 会粘在 -MF 参数尾部（...cpp.d/wd4103），
+  #    所以既要过滤命令行参数，也要清洗响应文件。
+  #    注意不要在这里加 -fuse-ld=lld：UBT 编译时带 -Werror，
+  #    未链接的编译命令会因 "argument unused" 直接失败。
+  local c real
+  for c in clang clang++; do
+    real="${HUTB_UE4_BIN}/${c}.real"
+    if grep -q 'hutb-ci wrapper' "${HUTB_UE4_BIN}/${c}" 2>/dev/null; then
+      echo "[wrap] ${c} 已是 CI 包装，跳过"
+      continue
+    fi
+    [ -f "$real" ] || { cp -f "$(readlink -f "${HUTB_UE4_BIN}/${c}")" "$real"; chmod +x "$real"; }
+    cat > "${HUTB_UE4_BIN}/${c}" <<EOF
+#!/bin/bash
+# hutb-ci wrapper
+args=()
+for a in "\$@"; do
+  case "\$a" in
+    -fstack-clash-protection) ;;
+    -mno-omit-leaf-frame-pointer) ;;
+    /wd4103|-wd4103) ;;
+    -MF*/wd4103) args+=("\${a%/wd4103}") ;;
+    @*)
+      f="\${a#@}"
+      if [ -f "\$f" ] && grep -q 'wd4103' "\$f"; then
+        g="\${f}.hutbci"
+        sed 's#/wd4103##g; s#-wd4103##g' "\$f" > "\$g"
+        args+=("@\$g")
+      else
+        args+=("\$a")
+      fi ;;
+    *) args+=("\$a") ;;
+  esac
+done
+exec -a "$c" "$real" "\${args[@]}"
+EOF
+    chmod +x "${HUTB_UE4_BIN}/${c}"
+    echo "[wrap] ${c} 已替换为包装"
+  done
+
+  # 3) 引擎自带的 ld 换成它自带的 lld：README 意义上的旧 ld 读不了
+  #    Ubuntu 24.04 glibc 的 .relr.dyn，换掉后所有用引擎 clang 的链接都走 lld
+  if [ ! -e "${HUTB_UE4_BIN}/x86_64-unknown-linux-gnu-ld.bfd.real" ]; then
+    cp -f "${HUTB_UE4_BIN}/x86_64-unknown-linux-gnu-ld" \
+          "${HUTB_UE4_BIN}/x86_64-unknown-linux-gnu-ld.bfd.real" 2>/dev/null || true
+    ln -sfn "${HUTB_UE4_BIN}/ld.lld" "${HUTB_UE4_BIN}/x86_64-unknown-linux-gnu-ld"
+    echo "[ld] 引擎 ld -> ld.lld"
+  else
+    echo "[ld] 已是 ld.lld，跳过"
+  fi
+
+  # 4) Python wheel 使用的链接器（distutils 读 LDSHARED / LDCXXSHARED）
+  set_env LDSHARED "${HUTB_UE4_BIN}/clang++ -shared -fuse-ld=lld"
+  set_env LDCXXSHARED "${HUTB_UE4_BIN}/clang++ -shared -fuse-ld=lld"
+
+  # 5) 弱网重试：低于 1KB/s 持续 30s 就中断重试，避免 curl 默认死等
+  git config --global http.lowSpeedLimit 1000
+  git config --global http.lowSpeedTime 30
+
+  "${HUTB_UE4_BIN}/clang++" --version | head -1
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：判断 full / fast
+# ---------------------------------------------------------------------------
+mode() {
+  local content_cache="${HUTB_CI_CONTENT:-$HOME/ci-assets/Content}"
+  local req="${MODE_REQUEST:-auto}"
+  local m
+
+  if [ -n "$req" ] && [ "$req" != "auto" ]; then
+    m="$req"
+    echo "[mode] 手动指定：$m"
+  elif [ -d Build/dependencies ] && [ -d Build/UE4Carla ] && [ -d "$content_cache/.git" ]; then
+    m=fast
+    echo "[mode] 已有 Build/dependencies + Build/UE4Carla 且 Content 缓存在 -> fast"
+  else
+    m=full
+    echo "[mode] 缺少成功产物（需 Build/dependencies + Build/UE4Carla + Content 缓存）-> full"
+  fi
+
+  ls -d Build/dependencies Build/UE4Carla 2>/dev/null || true
+  [ -d "$content_cache/.git" ] && echo "  Content 缓存在：$content_cache" || echo "  Content 缓存缺失：$content_cache"
+  set_env MODE "$m"
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：按 mode 清空或复用
+# ---------------------------------------------------------------------------
+clean() {
+  : "${MODE:?请先执行 CI.sh mode}"
+
+  if [ "$MODE" = "full" ]; then
+    echo "[full] 清空依赖、构建产物与地图资源，全部重建"
+    rm -rf Build/dependencies Build/AirSim Build/LibCarla Build/UE4Carla
+    rm -rf Build/*-source Build/*-src Build/*-install Build/*-install-server
+    rm -rf Unreal/CarlaUE4/Intermediate
+    rm -rf "$UE4_ROOT/Engine/Intermediate/Build/Linux/B4D820EA"
+    # 只删软链，不动共享缓存本体；Content 由 Update.sh 重新下载
+    rm -rf Unreal/CarlaUE4/Content
+    echo "[full] Content 将由 Update.sh 重新下载"
+  else
+    echo "[fast] 复用已有依赖与构建产物"
+    rm -rf Build/*-source Build/*-src 2>/dev/null || true
+    local content_cache="${HUTB_CI_CONTENT:-$HOME/ci-assets/Content}"
+    if [ -d "$content_cache/.git" ] && \
+       [ "$(readlink -f Unreal/CarlaUE4/Content 2>/dev/null)" != "$content_cache" ]; then
+      rm -rf Unreal/CarlaUE4/Content
+      ln -sfn "$content_cache" Unreal/CarlaUE4/Content
+      echo "Content -> $content_cache"
+    fi
+    # 复用共享缓存时 BuildUE4Plugins.sh 不要再对该目录执行 git pull
+    set_env HUTB_CONTENT_CACHE 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：setup
+# ---------------------------------------------------------------------------
+setup() {
+  : "${UE4_ROOT:?请先执行 CI.sh prepare}"
+  # 24.04 不 source setEnv64.sh：里面写死的 UE4_ROOT 是 20.04 的机器
+  git update-index --skip-worktree Unreal/CarlaUE4/CarlaUE4.uproject || true
+  ./setup.sh 2>&1 | tee /tmp/ci_setup_sh.log
+  make setup ARGS="--chrono" 2>&1 | tee /tmp/ci_setup.log
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：编译 CarlaUE4Editor
+# ---------------------------------------------------------------------------
+editor() {
+  : "${UE4_ROOT:?请先执行 CI.sh prepare}"
+
+  # 清掉引擎与工程的中间缓存；不删除 UnrealBuildTool.exe：
+  # 这台引擎上 GenerateProjectFiles 的产物只落在 obj/ 下，
+  # 不会回填 Binaries/DotNET，删除后 UBT 直接不可用。
+  rm -rf "$UE4_ROOT/Engine/Intermediate/Build/Linux/B4D820EA"
+  rm -rf "$ROOT/Unreal/CarlaUE4/Intermediate"
+  if [ ! -f "$UE4_ROOT/Engine/Binaries/DotNET/UnrealBuildTool.exe" ]; then
+    local ubt_obj="$UE4_ROOT/Engine/Source/Programs/UnrealBuildTool/obj/Development/UnrealBuildTool.exe"
+    [ -f "$ubt_obj" ] && cp -f "$ubt_obj" "$UE4_ROOT/Engine/Binaries/DotNET/"
+  fi
+
+  # 依赖/工具链参数可能变过，删掉 cmake 缓存文件强制重新生成
+  rm -rf Build/LibCarla Build/LibCppToolChain.cmake
+  make CarlaUE4Editor ARGS="--chrono" 2>&1 | tee /tmp/ci_editor.log
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：测试
+# ---------------------------------------------------------------------------
+check() {
+  : "${PY_VER:?请先设置 PY_VER}"
+
+  cleanup_sim() {
+    pkill -f "CarlaUE4-Linux-Shipping" 2>/dev/null || true
+    sleep 2
+    fuser -k 2000/tcp 3654/tcp 2>/dev/null || true
+    sleep 1
+  }
+
+  cleanup_sim
+  make check.PythonAPI ARGS="--python-version=${PY_VER}" 2>&1 | tee /tmp/ci_check_pythonapi.log
+  cleanup_sim
+  make check.smoke ARGS="--python-version=${PY_VER}" 2>&1 | tee /tmp/ci_check_smoke.log
+  cleanup_sim
+  make check.vr ARGS="--python-version=${PY_VER}" 2>&1 | tee /tmp/ci_check_vr.log
+  cleanup_sim
+  make check.air ARGS="--python-version=${PY_VER}" 2>&1 | tee /tmp/ci_check_air.log
+}
+
+case "${1:-}" in
+  fix-flags) fix_flags ;;
+  prepare)   prepare ;;
+  mode)      mode ;;
+  clean)     clean ;;
+  setup)     setup ;;
+  editor)    editor ;;
+  check)     check ;;
+  *)
+    echo "用法：$0 {fix-flags|prepare|mode|clean|setup|editor|check}" >&2
+    exit 2 ;;
+esac
