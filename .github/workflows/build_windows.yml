@@ -50,11 +50,17 @@ jobs:
         run: |
           call setEnv64.bat
           make check.PythonAPI
+          if errorlevel 1 exit /b 1
           make check.smoke
+          if errorlevel 1 exit /b 1
           make check.air
+          if errorlevel 1 exit /b 1
           make check.vr
+          if errorlevel 1 exit /b 1
           make check.water
+          if errorlevel 1 exit /b 1
           make check.python
+          if errorlevel 1 exit /b 1
         shell: cmd
 
 

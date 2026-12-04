@@ -337,15 +337,15 @@ if %VR_TESTS%==true (
         call conda activate hutb_3.%%i
         echo Current Python path: 
         where python
-        timeout /t 10 /nobreak > NUL
+        powershell -NoProfile -Command "Start-Sleep -Seconds 10"
         echo Switch to VR mode...
         python ../util/config.py -p 3654 --map Town10HD?GAME=VR
         python ./function/test_VR_diagram_mode.py
         rem 判断是否正常退出
-        if %errorlevel% equ 0 (
+        if !errorlevel! equ 0 (
             echo VR test passed.
         ) else (
-            echo VR test failed with errorlevel %errorlevel%.
+            echo VR test failed with errorlevel !errorlevel!.
             goto bad_exit
         )
     )
@@ -367,14 +367,14 @@ if %WATER_TESTS%==true (
         call conda activate hutb_3.%%i
         echo Current Python path: 
         where python
-        timeout /t 10 /nobreak > NUL
+        powershell -NoProfile -Command "Start-Sleep -Seconds 10"
         echo Switch to water mode...
-        python ./holoocean/airsim_rov.py
+        python ./holoocean/airsim_rov.py --port 3654
         rem 判断是否正常退出
-        if %errorlevel% equ 0 (
-            echo VR test passed.
+        if !errorlevel! equ 0 (
+            echo Water ROV test passed.
         ) else (
-            echo VR test failed with errorlevel %errorlevel%.
+            echo Water ROV test failed with errorlevel !errorlevel!.
             goto bad_exit
         )
     )
@@ -388,18 +388,20 @@ if %PYTHON_TESTS%==true (
     echo Testing Python packaging... 
     echo Current directory: %cd%
 
-    set PYTHON_PATH=%exe_dir%Python\python.exe
+    set "PYTHON_PATH=%exe_dir%Python\python.exe"
     echo %FILE_N% Checking if Python is packaged...
-    %PYTHON_PATH% --version
-    %PYTHON_PATH% -m pip list
+    "!PYTHON_PATH!" --version
+    if errorlevel 1 goto bad_exit
+    "!PYTHON_PATH!" -m pip list
 
-    if %errorlevel% equ 0 (
+    if !errorlevel! equ 0 (
         echo Python packaging test passed.
     ) else (
-        echo Python packaging test failed with level %errorlevel%.
+        echo Python packaging test failed with level !errorlevel!.
         goto bad_exit
     )
-)call :get_current_time_in_seconds T_END_DO_TEST
+)
+call :get_current_time_in_seconds T_END_DO_TEST
 set /A ELAPSED_TIME=!T_END_DO_TEST! - !T_START_DO_TEST!
 if %MEASURE_TIME%==true if %VR_TESTS%==true echo %FILE_N% [TIME]: Running VR test took !ELAPSED_TIME! seconds.
 
@@ -408,7 +410,7 @@ rem ============================================================================
 rem -- kill service process after test -----------------------------------------
 rem ============================================================================
 :: pause 5 seconds to wait for the service to be ready, otherwise the service process will be not killed with no test task.
-timeout /t 10 /nobreak > NUL
+powershell -NoProfile -Command "Start-Sleep -Seconds 10"
 echo Killing Unreal service process after test...
 for /f "tokens=5" %%a in ('netstat -ano ^| findstr :3654') do taskkill /F /PID %%a
 
