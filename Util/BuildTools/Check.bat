@@ -447,7 +447,8 @@ if %PYTHON_TESTS%==true (
         echo Python packaging test failed with level !errorlevel!.
         goto bad_exit
     )
-)call :get_current_time_in_seconds T_END_DO_TEST
+)
+call :get_current_time_in_seconds T_END_DO_TEST
 set /A ELAPSED_TIME=!T_END_DO_TEST! - !T_START_DO_TEST!
 if %MEASURE_TIME%==true if %VR_TESTS%==true echo %FILE_N% [TIME]: Running VR test took !ELAPSED_TIME! seconds.
 
