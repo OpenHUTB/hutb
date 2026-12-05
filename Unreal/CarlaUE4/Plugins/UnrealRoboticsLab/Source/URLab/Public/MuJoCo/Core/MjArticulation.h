@@ -130,6 +130,19 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MuJoCo|Runtime")
     uint8 ControlSource = 0; // 0 = ZMQ, 1 = UI. Using uint8 to avoid circular dependency with AMuJoCoManager header in some contexts, but can cast to EControlSource.
 
+    /**
+     * @brief 若为 true，当关节体没有任何 UMjArticulationController 时，自动创建并绑定 UMjPDController。
+     *
+     * 从 MJCF 导入的机器人蓝图默认不含控制器。此时 ApplyControls() 会把 ZMQ/UI 的目标值
+     * 直接写入 d->ctrl；对力矩型（motor）执行器而言，位置目标会变成力矩指令，机器人无法
+     * 保持姿态（典型现象：G1 导入后立即瘫倒在地）。
+     *
+     * 自动创建只发生在模型的所有执行器都是力矩型关节执行器时；position/velocity 等自带
+     * 伺服的执行器不受影响。设为 false 可恢复“目标值直接写 ctrl”的纯力矩控制行为。
+     */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MuJoCo|Controllers")
+    bool bAutoCreatePDController = true;
+
     /** @brief Fires when the simulation is reset (qpos/qvel cleared). Use this to reset robot logic. */
     UPROPERTY(BlueprintAssignable, Category = "MuJoCo|Events")
     FOnMjSimulationReset OnSimulationReset;
@@ -402,6 +415,16 @@ protected:
      *  the auto-created UMjTwistController) and corrupts nearby heap state. */
     UPROPERTY(Transient)
     class UMjArticulationController* CachedController = nullptr;
+
+    /**
+     * @brief 当模型的所有执行器都是力矩型关节执行器时，创建并注册一个使用默认增益的
+     *        UMjPDController，使导入的机器人无需手工配置即可获得 PD 保持。
+     * @return 创建并注册成功的控制器；模型不符合条件或注册失败时返回 nullptr。
+     */
+    class UMjPDController* CreateAutoPDController();
+
+    /** @brief 是否所有执行器都是力矩型（biastype=none）的关节直连执行器，且至少有一个。 */
+    bool HasOnlyTorqueJointActuators() const;
 
 public:    
     virtual void Tick(float DeltaTime) override;

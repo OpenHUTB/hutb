@@ -314,7 +314,21 @@ void UZmqControlSubscriber::PreStep(mjModel* m, mjData* d)
 					{
 						if (!Art || !Topic.Contains(Art->GetName())) continue;
 						UMjPDController* PDCtrl = Art->FindComponentByClass<UMjPDController>();
-						if (!PDCtrl) continue;
+						if (!PDCtrl)
+						{
+							// 没有 PD 控制器时，控制值走直通路径（力矩型执行器即纯力矩模式）。
+							// 客户端可能在启动时连发多次 set_gains，按关节体只提示一次。
+							// position 执行器等模型本来就不需要 PD 控制器，因此措辞保持中性。
+							if (!WarnedMissingPDController.Contains(Art->GetName()))
+							{
+								WarnedMissingPDController.Add(Art->GetName());
+								UE_LOG(LogURLabNet, Warning,
+									TEXT("ZmqControl: '%s' has no UMjPDController — set_gains ignored; control values use the articulation's direct ctrl path. "
+										 "Add a UMjPDController for torque actuators if the client sends position targets."),
+									*Art->GetName());
+							}
+							continue;
+						}
 
 						int32 NumBindings = PDCtrl->GetNumBindings();
 						TArray<float> NewKp, NewKv, NewTorqueLimits;
