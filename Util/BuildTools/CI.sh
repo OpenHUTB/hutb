@@ -13,6 +13,8 @@
 #   clean      24.04 job：按 mode 清空或复用已有产物
 #   setup      24.04 job：setup.sh + make setup
 #   editor     24.04 job：编译 CarlaUE4Editor
+#   content    24.04 job：full 全部通过后，把新拉的 Content 同步为缓存
+#   package    24.04 job：Shipping 预构建 → 重编 Editor → 打包
 #   check      24.04 job：跑 PythonAPI / smoke / vr / air 测试
 
 set -euo pipefail
@@ -264,6 +266,78 @@ editor() {
 }
 
 # ---------------------------------------------------------------------------
+# 24.04：Content 缓存同步（仅 full 全部验证通过后执行）
+# full 模式会把 Content 重新拉到工作区（downloadplugins / Update.sh）；
+# 成功后把这份新 Content 换成缓存真身（$HOME/ci-assets/Content），
+# 工作区改为软链。失败时缓存保持上次验证通过的版本，后续 fast 直接复用。
+# ---------------------------------------------------------------------------
+content() {
+  local cache="${HUTB_CI_CONTENT:-$HOME/ci-assets/Content}"
+  local work="Unreal/CarlaUE4/Content"
+
+  case "${1:-}" in
+    sync)
+      [ -d "$work/.git" ] || {
+        echo "::error::工作区 Content 不是完整克隆：$work" >&2
+        exit 1
+      }
+      mkdir -p "$(dirname "$cache")"
+      if [ "$(stat -c %d "$work")" = "$(stat -c %d "$(dirname "$cache")")" ]; then
+        # 同一文件系统：用 rename 秒级切换，不额外拷贝 88G
+        rm -rf "${cache}.prev"
+        [ -d "$cache" ] && mv "$cache" "${cache}.prev" || true
+        mv "$work" "$cache"
+        ln -sfn "$cache" "$work"
+        rm -rf "${cache}.prev"
+        echo "[content] 缓存已更新：$cache（$(git -C "$cache" rev-parse --short HEAD)）"
+      else
+        rsync -a --delete "$work/" "$cache/"
+        echo "[content] 已通过 rsync 同步到 $cache"
+      fi
+      ;;
+    *)
+      echo "用法：$0 content sync" >&2
+      exit 2 ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# 24.04：打包
+# Package.sh 内部带 -build，会按 Shipping 再编一次；若打包前没有 Shipping
+# 产物，这次重链会改动 AirSim 模块的 Binaries 目录，导致紧随其后的 cook
+# （-ue4exe=UE4Editor）找不到 libUE4Editor-AirSim.so 而失败。
+# 所以先单独把 Shipping 编好，再重编 Editor 补齐编辑器版模块；
+# 之后 Package.sh 里的 -build 判定已最新、增量空转，不再动模块目录。
+# ---------------------------------------------------------------------------
+package() {
+  : "${UE4_ROOT:?请先执行 CI.sh prepare}"
+
+  local airsim_dir="Unreal/CarlaUE4/Plugins/AirSim/Binaries/Linux"
+
+  echo "[package] 1/3 预构建 Shipping（只 build，不 cook）"
+  "$UE4_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+    -project="$ROOT/Unreal/CarlaUE4/CarlaUE4.uproject" \
+    -build -clientconfig=Shipping -platform=Linux -targetplatform=Linux \
+    -skipcook -skipstage -skiparchive -nocompileeditor -nop4 -utf8output \
+    2>&1 | tee /tmp/ci_package_prebuild.log
+
+  echo "[package] 2/3 重编 Editor，恢复编辑器版模块"
+  make CarlaUE4Editor ARGS="--chrono" 2>&1 | tee /tmp/ci_reeditor.log
+
+  [ -f "$airsim_dir/libUE4Editor-AirSim.so" ] || {
+    echo "::error::打包前缺少 Editor 版 AirSim 模块：$airsim_dir/libUE4Editor-AirSim.so" >&2
+    exit 1
+  }
+
+  echo "[package] 3/3 打包"
+  if [ "${UPLOAD:-false}" = "true" ]; then
+    taskset -c 0-5 make package ARGS="--chrono" 2>&1 | tee /tmp/ci_package.log
+  else
+    taskset -c 0-5 bash Util/BuildTools/Package.sh --no-zip 2>&1 | tee /tmp/ci_package.log
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # 24.04：测试
 # ---------------------------------------------------------------------------
 check() {
@@ -293,8 +367,10 @@ case "${1:-}" in
   clean)     clean ;;
   setup)     setup ;;
   editor)    editor ;;
+  content)   content "${2:-}" ;;
+  package)   package ;;
   check)     check ;;
   *)
-    echo "用法：$0 {fix-flags|prepare|mode|clean|setup|editor|check}" >&2
+    echo "用法：$0 {fix-flags|prepare|mode|clean|setup|editor|content|package|check}" >&2
     exit 2 ;;
 esac
