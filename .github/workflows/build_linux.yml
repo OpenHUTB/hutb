@@ -2,6 +2,10 @@ name: hubt Linux CI/CD
 
 on:
    pull_request:
+   # 每周日 02:00（北京时间）定时跑一次 full，验证主干可从零干净构建；
+   # 成功后把新 Content 同步进 fast 复用的缓存区。schedule 只在默认分支生效。
+   schedule:
+      - cron: '0 18 * * 6'
    workflow_dispatch:
       inputs:
          mode:
@@ -110,7 +114,8 @@ jobs:
              env:
                 UPLOAD: ${{ inputs.upload || 'false' }}
                 PY_VER: "3.10"
-                MODE_REQUEST: ${{ inputs.mode || 'auto' }}
+                # 定时任务固定 full；手动触发按输入；PR 触发走 auto
+                MODE_REQUEST: ${{ github.event_name == 'schedule' && 'full' || inputs.mode || 'auto' }}
 
              steps:
                   - name: Checkout repository
@@ -167,17 +172,21 @@ jobs:
 
                   - name: package
                     run: |
-                       # Shipping 编译拆 Unity 后很吃内存，限 6 核防 OOM
-                       if [ "$UPLOAD" = "true" ]; then
-                         taskset -c 0-5 make package ARGS="--chrono" 2>&1 | tee /tmp/ci_package.log
-                       else
-                         taskset -c 0-5 bash Util/BuildTools/Package.sh --no-zip 2>&1 | tee /tmp/ci_package.log
-                       fi
+                       # Shipping 预构建 → 重编 Editor → 打包，逻辑见 CI.sh
+                       bash Util/BuildTools/CI.sh package
                     shell: bash
 
                   - name: check
                     run: |
                        bash Util/BuildTools/CI.sh check
+                    shell: bash
+
+                  # 全量构建全部验证通过后，才把工作区新拉的 Content 换成缓存真身；
+                  # 失败时缓存保持上次验证通过的版本，fast 不受影响
+                  - name: 更新 Content 缓存
+                    if: success() && env.MODE == 'full'
+                    run: |
+                       bash Util/BuildTools/CI.sh content sync
                     shell: bash
 
                   # 上传默认关闭；打开时也只推 release_u（脚本暂不支持指定测试分支）
