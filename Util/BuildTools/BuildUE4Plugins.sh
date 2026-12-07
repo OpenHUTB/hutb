@@ -197,6 +197,9 @@ if [ "$BUILD_AIR" = "true" ]; then
         "$AIR_BUILD_PATH/cmake/MavLinkCom/CMakeLists.txt" || true
     fi
     ./build.sh 
+    # 目标目录已存在时 cp -a 会把插件拷成 AirSim/AirSim/（套娃），
+    # 24.04 用 clean: false 不会清理未跟踪目录，必须先删再拷
+    rm -rf "$AIR_PLUGIN_PATH"
     cp -a \
        "$AIR_BUILD_PATH/Unreal/Plugins/AirSim" \
        "$AIR_PLUGIN_PATH"
