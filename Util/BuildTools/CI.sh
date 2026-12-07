@@ -195,10 +195,12 @@ clean() {
     rm -rf Build/dependencies Build/AirSim Build/LibCarla Build/UE4Carla
     rm -rf Build/*-source Build/*-src Build/*-install Build/*-install-server
     rm -rf Unreal/CarlaUE4/Intermediate
+    # 插件目录是未跟踪产物，clean: false 下会残留旧的嵌套拷贝，一并清掉
+    rm -rf Unreal/CarlaUE4/Plugins/AirSim
     rm -rf "$UE4_ROOT/Engine/Intermediate/Build/Linux/B4D820EA"
-    # 只删软链，不动共享缓存本体；Content 由 Update.sh 重新下载
+    # 只删软链，不动共享缓存本体；Content 由 downloadplugins 重新 clone
     rm -rf Unreal/CarlaUE4/Content
-    echo "[full] Content 将由 Update.sh 重新下载"
+    echo "[full] Content 将由 downloadplugins 重新 clone"
   else
     echo "[fast] 复用已有依赖与构建产物"
     rm -rf Build/*-source Build/*-src 2>/dev/null || true
