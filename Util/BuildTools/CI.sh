@@ -225,6 +225,13 @@ setup() {
   git update-index --skip-worktree Unreal/CarlaUE4/CarlaUE4.uproject || true
   ./setup.sh 2>&1 | tee /tmp/ci_setup_sh.log
   make setup ARGS="--chrono" 2>&1 | tee /tmp/ci_setup.log
+
+  # 自检：插件若被二次拷贝会多出 AirSim/AirSim/，编译期看不出来，
+  # 但 cook 加载模块时必然失败，这里提前几秒钟暴露
+  if [ -d Unreal/CarlaUE4/Plugins/AirSim/AirSim ]; then
+    echo "::error::AirSim 插件目录嵌套：Unreal/CarlaUE4/Plugins/AirSim/AirSim"
+    exit 1
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -246,6 +253,14 @@ editor() {
   # 依赖/工具链参数可能变过，删掉 cmake 缓存文件强制重新生成
   rm -rf Build/LibCarla Build/LibCppToolChain.cmake
   make CarlaUE4Editor ARGS="--chrono" 2>&1 | tee /tmp/ci_editor.log
+
+  # 自检：cook 阶段 UE4Editor 要真正 dlopen 该模块，缺失会直接导致
+  # “Unable to load module 'AirSim'” → Cook failed（约 3 小时后才暴露）
+  local airsim_so="Unreal/CarlaUE4/Plugins/AirSim/Binaries/Linux/libUE4Editor-AirSim.so"
+  if [ ! -f "$airsim_so" ]; then
+    echo "::error::缺少 $airsim_so，cook 必然失败"
+    exit 1
+  fi
 }
 
 # ---------------------------------------------------------------------------

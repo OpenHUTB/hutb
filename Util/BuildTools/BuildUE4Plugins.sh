@@ -197,12 +197,10 @@ if [ "$BUILD_AIR" = "true" ]; then
         "$AIR_BUILD_PATH/cmake/MavLinkCom/CMakeLists.txt" || true
     fi
     ./build.sh 
-    # 目标目录已存在时 cp -a 会把插件拷成 AirSim/AirSim/（套娃），
-    # 24.04 用 clean: false 不会清理未跟踪目录，必须先删再拷
-    rm -rf "$AIR_PLUGIN_PATH"
-    cp -a \
-       "$AIR_BUILD_PATH/Unreal/Plugins/AirSim" \
-       "$AIR_PLUGIN_PATH"
+    # cp -a 在目标已存在时会拷成 AirSim/AirSim/（套娃），且跨 run / 多次调用存在竞态；
+    # 改为镜像同步：目标中多出来的文件（含嵌套目录）一律删除，结果始终与源一致
+    mkdir -p "$AIR_PLUGIN_PATH"
+    rsync -a --delete "$AIR_BUILD_PATH/Unreal/Plugins/AirSim/" "$AIR_PLUGIN_PATH/"
 
     if [ "${HUTB_UBUNTU_2404:-0}" = "1" ]; then
       # 24.04：AirSim.Build.cs 的 rpclib 去重与异常运行时统一
