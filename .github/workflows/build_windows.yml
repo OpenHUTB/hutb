@@ -55,8 +55,9 @@ jobs:
           make check.smoke || exit /b 1
           make check.air || exit /b 1
           make check.vr || exit /b 1
-          make check.water || exit /b 1
           make check.python || exit /b 1
+          make check.water || exit /b 1
+        # 由于 check.water 需要修改启动模式为水下机器人，不再默认启动无人机，所以放在最后
         shell: cmd
 
 
