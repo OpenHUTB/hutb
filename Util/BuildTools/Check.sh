@@ -298,10 +298,27 @@ fi
 # 重启模拟器（杀掉旧的再起新的）。smoke 每个 Python 版本前都调用一次。
 # 用后台方式启动服务，否则会卡住（对应 bat 的 start）。
 # 防止启动时弹出 Choose Vehicle 导致服务卡住、smoke 测试失败（对应 bat 注释）。
+# 杀掉模拟器：端口 + 工作区进程名双保险。
+# 卡在 GPU 上的进程（D 状态）对 SIGTERM 无反应，必须 -9，并等端口真正释放，
+# 否则下一个用例会 bind 失败，或者连到还没死透的旧进程继续超时。
+function kill_unreal_service {
+  fuser -k 3654/tcp 2>/dev/null || true
+  if [[ -n "${EXE_DIR}" ]] ; then
+    pkill -9 -f "${EXE_DIR}/.*CarlaUE4-Linux-Shipping" 2>/dev/null || true
+    pkill -9 -f "${EXE_DIR}/CarlaUE4.sh" 2>/dev/null || true
+  else
+    pkill -9 -f "CarlaUE4-Linux-Shipping" 2>/dev/null || true
+  fi
+  for _ in $(seq 1 30) ; do
+    fuser -n tcp 3654 >/dev/null 2>&1 || return 0
+    sleep 2
+  done
+  log "warning: 3654 端口 60 秒内未释放，可能有卡死的模拟器进程残留"
+}
+
 function restart_unreal_service {
-  # 杀掉占用 3654 端口的旧服务进程（对应 bat：netstat + taskkill）
-  fuser -k 3654/tcp 2>/dev/null || pkill -f "CarlaUE4.sh" 2>/dev/null || true
-  sleep 5
+  kill_unreal_service
+  sleep 2
   pushd "${EXE_DIR}" >/dev/null
     if ! ${IS_DEBUG} ; then
       log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
@@ -432,14 +449,64 @@ T_START_DO_TEST=$(date +%s)
 
 if ${SMOKE_TESTS} ; then
   smoke_list=`cat smoke_test_list.txt`
+
+  # 单模块超时（秒）。重负载模块给更大预算，其余用默认值。
+  # 参考健康状态耗时：collision_determinism 约 79 分钟、sensor_determinism 约 24 分钟。
+  function smoke_timeout_for {
+    case "$1" in
+      smoke.test_collision_determinism) echo "${SMOKE_TIMEOUT_COLLISION:-5400}" ;;
+      smoke.test_sensor_determinism)    echo "${SMOKE_TIMEOUT_SENSOR_DET:-3600}" ;;
+      smoke.test_map|smoke.test_spawnpoints) echo "${SMOKE_TIMEOUT_MAP:-2400}" ;;
+      smoke.test_lidar)                 echo "${SMOKE_TIMEOUT_LIDAR:-1800}" ;;
+      *)                                echo "${SMOKE_MODULE_TIMEOUT:-900}" ;;
+    esac
+  }
+
   for PY_VERSION in ${PY_VERSION_LIST[@]} ; do
     log "Running smoke tests for Python ${PY_VERSION}."
     # 与单元测试一致：用 carla wheel 所在的 conda 环境 python 运行。
     # 测试依赖已在上方 Install Python packages 段统一安装（同 Check.bat）。
     CONDA_PY=$(get_conda_env_python ${PY_VERSION})
-    # 每个版本都用全新的模拟器进程
-    restart_unreal_service
-    ${CONDA_PY} -m nose2 -v ${smoke_list}
+    if [ "${SMOKE_PER_MODULE:-0}" = "1" ] ; then
+      # 逐模块跑：每个模块前重启模拟器，单模块超时，连续超时判定环境异常后终止。
+      # 传感器类用例可能把模拟器主线程卡死（GameThread 等 RenderThread 超时），
+      # 不设超时会一直挂到数小时后被人工取消。
+      SMOKE_ABORT_AFTER="${SMOKE_ABORT_AFTER:-3}"
+      SMOKE_SUMMARY="/tmp/ci_check_smoke_summary.log"
+      : > "${SMOKE_SUMMARY}"
+      consecutive_timeouts=0
+      for SMOKE_MODULE in ${smoke_list} ; do
+        restart_unreal_service
+        MODULE_TIMEOUT=$(smoke_timeout_for "${SMOKE_MODULE}")
+        log "smoke module ${SMOKE_MODULE} (timeout ${MODULE_TIMEOUT}s)"
+        # -k 30：SIGTERM 后 30 秒仍未退出则 SIGKILL
+        timeout -k 30 "${MODULE_TIMEOUT}" ${CONDA_PY} -m nose2 -v "${SMOKE_MODULE}"
+        SMOKE_RC=$?
+        if [ "${SMOKE_RC}" = "0" ] ; then
+          echo "PASS    ${SMOKE_MODULE}" >> "${SMOKE_SUMMARY}"
+          consecutive_timeouts=0
+        elif [ "${SMOKE_RC}" = "124" ] ; then
+          echo "TIMEOUT ${SMOKE_MODULE}" >> "${SMOKE_SUMMARY}"
+          consecutive_timeouts=$((consecutive_timeouts + 1))
+        else
+          echo "FAIL(${SMOKE_RC}) ${SMOKE_MODULE}" >> "${SMOKE_SUMMARY}"
+          consecutive_timeouts=0
+        fi
+        if [ "${consecutive_timeouts}" -ge "${SMOKE_ABORT_AFTER}" ] ; then
+          log "连续 ${consecutive_timeouts} 个模块超时，判定模拟器环境异常，提前终止 smoke"
+          break
+        fi
+      done
+      log "smoke 结果汇总（${SMOKE_SUMMARY}）："
+      cat "${SMOKE_SUMMARY}"
+      if grep -qE "^(TIMEOUT|FAIL)" "${SMOKE_SUMMARY}" ; then
+        fatal_error "smoke 存在失败或超时（详见 ${SMOKE_SUMMARY}）"
+      fi
+    else
+      # 每个版本都用全新的模拟器进程
+      restart_unreal_service
+      ${CONDA_PY} -m nose2 -v ${smoke_list}
+    fi
   done
 fi
 

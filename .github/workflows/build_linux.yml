@@ -22,8 +22,6 @@ on:
 
 jobs:
     linux-dev:
-             # 临时：本次仅验证 24.04，跑完以 [skip ci] 提交撤销该行
-             if: ${{ false }}
              name: Linux CI/CD
              timeout-minutes: 1440
              runs-on: [self-hosted, ubuntu-hutb]

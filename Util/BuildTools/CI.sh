@@ -254,7 +254,9 @@ editor() {
 
   # 依赖/工具链参数可能变过，删掉 cmake 缓存文件强制重新生成
   rm -rf Build/LibCarla Build/LibCppToolChain.cmake
-  make CarlaUE4Editor ARGS="--chrono" 2>&1 | tee /tmp/ci_editor.log
+  # 限制并行度：本机 56 核时全开编译峰值约 84G，会触发 OOM 把 make 杀掉，
+  # 表现为"编译其实已完成但 job 失败"（Linux.mk: ... 已杀死 → exit 2）
+  make CarlaUE4Editor ARGS="--chrono -j$(( $(nproc) / 3 ))" 2>&1 | tee /tmp/ci_editor.log
 
   # 自检：cook 阶段 UE4Editor 要真正 dlopen 该模块，缺失会直接导致
   # “Unable to load module 'AirSim'” → Cook failed（约 3 小时后才暴露）
@@ -322,7 +324,7 @@ package() {
     2>&1 | tee /tmp/ci_package_prebuild.log
 
   echo "[package] 2/3 重编 Editor，恢复编辑器版模块"
-  make CarlaUE4Editor ARGS="--chrono" 2>&1 | tee /tmp/ci_reeditor.log
+  make CarlaUE4Editor ARGS="--chrono -j$(( $(nproc) / 3 ))" 2>&1 | tee /tmp/ci_reeditor.log
 
   [ -f "$airsim_dir/libUE4Editor-AirSim.so" ] || {
     echo "::error::打包前缺少 Editor 版 AirSim 模块：$airsim_dir/libUE4Editor-AirSim.so" >&2
@@ -349,6 +351,13 @@ check() {
     fuser -k 2000/tcp 3654/tcp 2>/dev/null || true
     sleep 1
   }
+
+  # smoke 逐模块执行：每个模块前重启模拟器、单模块超时、连续超时提前终止。
+  # 某些传感器用例会把模拟器主线程卡死（GameThread 等 RenderThread 超时），
+  # 之前没有超时会一直挂到 3~4 小时后才被人工取消。
+  export SMOKE_PER_MODULE=1
+  export SMOKE_MODULE_TIMEOUT="${SMOKE_MODULE_TIMEOUT:-1200}"
+  export SMOKE_ABORT_AFTER="${SMOKE_ABORT_AFTER:-3}"
 
   cleanup_sim
   make check.PythonAPI ARGS="--python-version=${PY_VER}" 2>&1 | tee /tmp/ci_check_pythonapi.log
