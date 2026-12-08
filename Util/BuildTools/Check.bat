@@ -48,9 +48,11 @@ set VR_TESTS=false
 set PYTHON_API=false
 set RUN_BENCHMARK=false
 set AIR_TESTS=false
+set WATER_TESTS=false
 set PYTHON_TESTS=false
 set MEASURE_TIME=true
 set UPLOAD_DOWNLOAD=false
+
 
 rem set home_dir=%LOCAL_PATH%..\..\
 rem 相对路径转换为完整的绝对路径
@@ -59,6 +61,20 @@ set python_dir=%ROOT_PATH%Build\dependencies\prerequisites\miniconda3\envs\hutb_
 set python_path=%python_dir%python.exe
 set pip_path=%python_dir%Scripts\pip.exe
 echo python_path: %python_path%
+
+
+rem Get the directory where CarlaUE4 is located (refer to Package.bat).
+for /f %%i in ('git rev-parse --short HEAD') do set CARLA_VERSION=%%i
+if not defined CARLA_VERSION goto bad_exit
+
+rem If the "dirty" suffix is ​​present, it indicates that the package was compiled after switching between multiple versions, and this package is also used during testing.
+rem (Solve the problem of not being able to find the executable file in the dirty directory during testing)
+if exist %INSTALLATION_DIR%UE4Carla/%CARLA_VERSION%-dirty/ (
+    set CARLA_VERSION=%CARLA_VERSION%-dirty
+)
+
+
+
 
 :arg-parse
 if not "%1"=="" (
@@ -94,6 +110,11 @@ if not "%1"=="" (
         shift
     )
 
+    if "%1"=="--water" (
+        set WATER_TESTS=true
+        shift
+    )
+
     if "%1"=="--vr" (
         set VR_TESTS=true
         shift
@@ -125,20 +146,28 @@ if not "%1"=="" (
     goto :arg-parse
 )
 
+rem The directory of CarlaUE4.exe
+set BUILD_FOLDER=%INSTALLATION_DIR%UE4Carla/%CARLA_VERSION%/
+rem debug only with rename (CARLA_VERSION to debug)
+if %IS_DEBUG%==true (
+    set BUILD_FOLDER=%INSTALLATION_DIR%UE4Carla\debug\
+)
+
+set exe_dir=%BUILD_FOLDER:\=/%WindowsNoEditor/%
+set exe_path=%BUILD_FOLDER:/=\%WindowsNoEditor\CarlaUE4.exe
+
+if %WATER_TESTS%==true (
+    echo switch to WATER configuration by replacing the settings.json file
+    if exist "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_rov.json" (
+        copy /Y "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_rov.json" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json"
+    )
+)
+
 
 rem ============================================================================
 rem -- Launch Serve for test ---------------------------------------------------
 rem ============================================================================
 
-rem Get the directory where CarlaUE4 is located (refer to Package.bat).
-for /f %%i in ('git rev-parse --short HEAD') do set CARLA_VERSION=%%i
-if not defined CARLA_VERSION goto bad_exit
-
-rem If the "dirty" suffix is ​​present, it indicates that the package was compiled after switching between multiple versions, and this package is also used during testing.
-rem (Solve the problem of not being able to find the executable file in the dirty directory during testing)
-if exist %INSTALLATION_DIR%UE4Carla/%CARLA_VERSION%-dirty/ (
-    set CARLA_VERSION=%CARLA_VERSION%-dirty
-)
 
 if %UPLOAD_DOWNLOAD%==true (
     cd /d %ROOT_PATH%Util
@@ -158,17 +187,6 @@ if %UPLOAD_DOWNLOAD%==true (
     echo Skipping upload and download of package for version %CARLA_VERSION%.
 )
 
-
-
-rem The directory of CarlaUE4.exe
-set BUILD_FOLDER=%INSTALLATION_DIR%UE4Carla/%CARLA_VERSION%/
-rem debug only (rename with no dirty)
-if %IS_DEBUG%==true (
-    set BUILD_FOLDER=%INSTALLATION_DIR%UE4Carla\debug\
-)
-
-set exe_dir=%BUILD_FOLDER:\=/%WindowsNoEditor/%
-set exe_path=%BUILD_FOLDER:/=\%WindowsNoEditor\CarlaUE4.exe
 
 rem If exist CarlaUE4.exe process, kill it
 call :stop_test_service
@@ -351,9 +369,64 @@ if %VR_TESTS%==true (
             goto bad_exit
         )
     )
+
+    echo Checking packaged DReyeVR launcher and HandPose files...
+    for %%f in (
+        "StartPimaxVR.ps1"
+        "StartDrivingStudy.ps1"
+        "StartDrivingStudy.cmd"
+        "Util\HandPose\README.md"
+        "Util\HandPose\record_hands.py"
+        "Util\HandPose\replay_arms.py"
+    ) do (
+        if not exist "%exe_dir:/=\%%%~f" (
+            echo Error: Missing packaged VR/HandPose file: %exe_dir:/=\%%%~f
+            goto bad_exit
+        )
+    )
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\TestPimaxLauncher.ps1"
+    if !errorlevel! neq 0 goto bad_exit
+    powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%StartDrivingStudy.ps1" -ValidateOnly
+    if !errorlevel! neq 0 goto bad_exit
+    powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%exe_dir:/=\%StartDrivingStudy.ps1" -ValidateOnly
+    if !errorlevel! neq 0 goto bad_exit
+    python -m py_compile "%ROOT_PATH:/=\%Util\HandPose\record_hands.py" "%ROOT_PATH:/=\%Util\HandPose\replay_arms.py"
+    if !errorlevel! neq 0 goto bad_exit
 )
 
 
+rem ============================================================================
+rem -- Run water tests ---------------------------------------------------------
+rem ============================================================================
+
+call :get_current_time_in_seconds T_START_DO_TEST
+
+
+if %WATER_TESTS%==true (
+    echo Testing water... 
+    echo Current directory: %cd%
+    for /l %%i in (14,-1,7) do (
+        echo Running water tests for Python 3.%%i
+        call conda activate hutb_3.%%i
+        echo Current Python path: 
+        where python
+        timeout /t 10 /nobreak > NUL
+        echo Switch to water mode...
+        python ./holoocean/airsim_rov.py --port 3654
+        rem check test exit status
+        if %errorlevel% equ 0 (
+            echo Water ROV test passed.
+        ) else (
+            echo Water ROV test failed with errorlevel %errorlevel%.
+            goto bad_exit
+        )
+    )
+)
+
+
+rem ============================================================================
+rem -- Run Python packaging tests ----------------------------------------------
+rem ============================================================================
 if %PYTHON_TESTS%==true (
     echo Testing Python packaging... 
     echo Current directory: %cd%
@@ -375,8 +448,6 @@ if %PYTHON_TESTS%==true (
         goto bad_exit
     )
 )
-
-
 call :get_current_time_in_seconds T_END_DO_TEST
 set /A ELAPSED_TIME=!T_END_DO_TEST! - !T_START_DO_TEST!
 if %MEASURE_TIME%==true if %VR_TESTS%==true echo %FILE_N% [TIME]: Running VR test took !ELAPSED_TIME! seconds.
@@ -389,6 +460,16 @@ rem ============================================================================
 timeout /t 10 /nobreak > NUL
 echo Killing Unreal service process after test...
 call :stop_test_service
+
+if %VR_TESTS%==true if exist "%ROOT_PATH:/=\%Unreal\CarlaUE4\Binaries\Win64\UE4Editor-CarlaUE4.dll" (
+    echo Running Unreal C++ automation tests ^(HUTB.*^)...
+    if exist "%ROOT_PATH:/=\%Build\engine\Engine\Binaries\Win64\UE4Editor-Cmd.exe" (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\RunPimaxTests.ps1" -UE4Root "%ROOT_PATH:/=\%Build\engine"
+    ) else (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\RunPimaxTests.ps1"
+    )
+    if !errorlevel! neq 0 goto bad_exit
+)
 
 
 call :get_current_time_in_seconds T_END_OVERALL
