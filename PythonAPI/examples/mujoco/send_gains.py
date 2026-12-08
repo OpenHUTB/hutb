@@ -16,13 +16,15 @@ tcp://127.0.0.1:5556，接收多帧消息：
 URLab_Bridge/src/urlab_policy/unreal_env.py::send_gains 是等价的库内接口。
 
 用法：
-    python3 scripts/send_gains.py
-    python3 scripts/send_gains.py --kp 300 --kv 5 --limit 88
-    python3 scripts/send_gains.py --duration 30
-    python3 scripts/send_gains.py --match g1_29dof --xml /path/to/model.xml
+    python3 PythonAPI/examples/mujoco/send_gains.py
+    python3 PythonAPI/examples/mujoco/send_gains.py --kp 300 --kv 5 --limit 88
+    python3 PythonAPI/examples/mujoco/send_gains.py --duration 30
+    python3 PythonAPI/examples/mujoco/send_gains.py --match g1_29dof --xml /path/to/model.xml
 
-默认针对 RoboJuDo/assets 下的 G1 29 自由度模型。关节列表从该 MJCF 的
-<actuator> 条目中读取；如果需要覆盖，使用 --joints 参数。
+默认针对 URLab_Bridge/RoboJuDo/assets 下的 G1 29 自由度模型。关节列表从
+该 MJCF 的 <actuator> 条目中读取；如果需要覆盖，使用 --joints 参数。
+
+自动化测试：make check.mujoco
 """
 
 import argparse
@@ -34,7 +36,9 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-DEFAULT_XML = (Path(__file__).resolve().parents[1] / "RoboJuDo" / "assets" /
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_XML = (REPO_ROOT / "Unreal" / "CarlaUE4" / "Plugins" /
+               "UnrealRoboticsLab" / "URLab_Bridge" / "RoboJuDo" / "assets" /
                "robots" / "g1" / "g1_29dof_rev_1_0.xml")
 
 STATE_ENDPOINT = "tcp://127.0.0.1:5555"
@@ -47,6 +51,9 @@ ZMQ_DONTWAIT = 1
 ZMQ_SUBSCRIBE = 6
 ZMQ_RCVMORE = 13
 
+# 在 main() 中加载，避免不带 libzmq 的环境（例如单元测试）导入失败。
+lib = None
+
 
 def load_libzmq():
     for soname in ("libzmq.so.5", "libzmq.so"):
@@ -55,23 +62,6 @@ def load_libzmq():
         except OSError:
             continue
     sys.exit("libzmq not found (tried libzmq.so.5, libzmq.so)")
-
-
-lib = load_libzmq()
-lib.zmq_ctx_new.restype = C.c_void_p
-lib.zmq_socket.restype = C.c_void_p
-lib.zmq_socket.argtypes = [C.c_void_p, C.c_int]
-lib.zmq_connect.restype = C.c_int
-lib.zmq_connect.argtypes = [C.c_void_p, C.c_char_p]
-lib.zmq_setsockopt.restype = C.c_int
-lib.zmq_setsockopt.argtypes = [C.c_void_p, C.c_int, C.c_void_p, C.c_size_t]
-lib.zmq_send.restype = C.c_int
-lib.zmq_send.argtypes = [C.c_void_p, C.c_char_p, C.c_size_t, C.c_int]
-lib.zmq_recv.restype = C.c_int
-lib.zmq_recv.argtypes = [C.c_void_p, C.c_void_p, C.c_size_t, C.c_int]
-lib.zmq_getsockopt.restype = C.c_int
-lib.zmq_getsockopt.argtypes = [C.c_void_p, C.c_int, C.c_void_p,
-                               C.POINTER(C.c_size_t)]
 
 
 def load_joint_names(xml_path: Path):
@@ -101,6 +91,8 @@ def recv_one(sock, buf):
 
 
 def main():
+    global lib
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--kp", type=float, default=300.0,
                     help="位置增益（默认 300；G1 需要 >= 约 250）")
@@ -131,6 +123,22 @@ def main():
         for j in joints
     }).encode()
     print(f"joints: {len(joints)}  kp={args.kp} kv={args.kv} limit={args.limit}")
+
+    lib = load_libzmq()
+    lib.zmq_ctx_new.restype = C.c_void_p
+    lib.zmq_socket.restype = C.c_void_p
+    lib.zmq_socket.argtypes = [C.c_void_p, C.c_int]
+    lib.zmq_connect.restype = C.c_int
+    lib.zmq_connect.argtypes = [C.c_void_p, C.c_char_p]
+    lib.zmq_setsockopt.restype = C.c_int
+    lib.zmq_setsockopt.argtypes = [C.c_void_p, C.c_int, C.c_void_p, C.c_size_t]
+    lib.zmq_send.restype = C.c_int
+    lib.zmq_send.argtypes = [C.c_void_p, C.c_char_p, C.c_size_t, C.c_int]
+    lib.zmq_recv.restype = C.c_int
+    lib.zmq_recv.argtypes = [C.c_void_p, C.c_void_p, C.c_size_t, C.c_int]
+    lib.zmq_getsockopt.restype = C.c_int
+    lib.zmq_getsockopt.argtypes = [C.c_void_p, C.c_int, C.c_void_p,
+                                   C.POINTER(C.c_size_t)]
 
     ctx = lib.zmq_ctx_new()
     sub = lib.zmq_socket(ctx, ZMQ_SUB)

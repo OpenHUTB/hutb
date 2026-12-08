@@ -75,6 +75,9 @@ check.air:
 check.vr:
 	@${CARLA_BUILD_TOOLS_FOLDER}/Check.sh --vr $(ARGS)
 
+check.mujoco:
+	@${CARLA_BUILD_TOOLS_FOLDER}/Check.sh --mujoco $(ARGS)
+
 check.upload:
 	@${CARLA_BUILD_TOOLS_FOLDER}/Check.sh --upload $(ARGS)
 
