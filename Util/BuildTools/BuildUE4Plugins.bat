@@ -72,8 +72,11 @@ set AIR_PLUGIN_PATH=%ROOT_PATH:/=\%Unreal\CarlaUE4\Plugins\AirSim\
 set AIR_BUILD_PATH=%ROOT_PATH:/=\%Build\AirSim\
 
 set ENGINE_PATH=%ROOT_PATH:/=\%Build\engine\
+set UnrealBuildTool_PATH=%ENGINE_PATH:/=\%Engine\Saved\UnrealBuildTool\
 
 set CONTENT_PATH=%ROOT_PATH:/=\%Unreal\CarlaUE4\Content\
+
+set BuildTools_PATH=%ROOT_PATH:/=\%Util\BuildTools\
 
 
 :: Download and Build UE4 Engine
@@ -106,6 +109,18 @@ if not exist "%ENGINE_PATH%" (
     rem git fetch --all
     rem git reset --hard origin/%ENGINE_BRANCH%
     rem git pull
+)
+
+rem 限制编译引擎的 CPU数
+if exist "%BuildTools_PATH%BuildConfiguration.xml" (
+    if exist "%UnrealBuildTool_PATH%BuildConfiguration.xml" (
+        echo %FILE_N% Copying BuildConfiguration.xml from "%BuildTools_PATH%" to "%UnrealBuildTool_PATH%"
+        copy /Y "%BuildTools_PATH%BuildConfiguration.xml" "%UnrealBuildTool_PATH%BuildConfiguration.xml"
+    ) else (
+        echo %FILE_N% Warning: BuildConfiguration.xml not found in "%UnrealBuildTool_PATH%". Skipping copy.
+    )
+) else (
+    echo %FILE_N% Warning: BuildConfiguration.xml not found in "%BuildTools_PATH%". Skipping copy.
 )
 
 :: 下载资产
