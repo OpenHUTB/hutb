@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+  <BuildConfiguration>
+    <ProcessorCountMultiplier>7</ProcessorCountMultiplier>
+    <MaxParallelActions>7</MaxParallelActions>
+    <bAllowParallelExecutor>true</bAllowParallelExecutor>
+  </BuildConfiguration>
+  <SNDBS>
+    <ProcessorCountMultiplier>4</ProcessorCountMultiplier>
+    <MaxProcessorCount>4</MaxProcessorCount>
+  </SNDBS>
+  <ParallelExecutor>
+    <ProcessorCountMultiplier>7</ProcessorCountMultiplier>
+    <MaxProcessorCount>7</MaxProcessorCount>
+    <bStopCompilationAfterErrors>true</bStopCompilationAfterErrors>
+  </ParallelExecutor>
+</Configuration>
