@@ -207,8 +207,9 @@
               
                 <h1 id="foundations">Foundations</h1>
 <p>This page introduces the fundamental concepts required to understand how the CARLA server and client operate and communicate through the API. CARLA operates using a server-client architecture, whereby the CARLA server runs the simulation and instructions are sent to it by the client(s). The client code communicates with the server using the <a href="../python_api/"><strong>API</strong></a>. To use the Python API you must install the module through PIP:</p>
-<pre><code class="language-sh">python3 -m pip install carla
+<pre><code class="language-sh">python3 -m pip install carla==0.9.16
 </code></pre>
+<p>Give the version of your CARLA server. Without a version, PIP installs the latest <code>carla</code> on PyPI, which is the client for CARLA 1.0 on Unreal Engine 5 and cannot connect to an Unreal Engine 4 server.</p>
 <p>Also make sure to import the CARLA package in your python scripts:</p>
 <pre><code class="language-py">import carla
 </code></pre>
