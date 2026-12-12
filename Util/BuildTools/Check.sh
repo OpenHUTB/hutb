@@ -19,7 +19,7 @@ Then either ran all the tests
 
 Or choose one or more of the following
 
-    [--libcarla-release] [--libcarla-debug] [--smoke] [--air] [--vr] [--upload]
+    [--libcarla-release] [--libcarla-debug] [--smoke] [--air] [--vr] [--mujoco] [--upload]
     [--python-api] [--benchmark] [--debug]
 
 You can also set the command-line arguments passed to GTest on a ".gtest"
@@ -42,10 +42,11 @@ VR_TESTS=false
 PYTHON_API=false
 RUN_BENCHMARK=false
 AIR_TESTS=false
+MUJOCO_TESTS=false
 MEASURE_TIME=true
 UPLOAD_DOWNLOAD=false
 
-OPTS=`getopt -o h --long help,gdb,xml,gtest_args:,all,libcarla-release,libcarla-debug,python-api,smoke,air,vr,upload,debug,benchmark,python-version:, -n 'parse-options' -- "$@"`
+OPTS=`getopt -o h --long help,gdb,xml,gtest_args:,all,libcarla-release,libcarla-debug,python-api,smoke,air,vr,mujoco,upload,debug,benchmark,python-version:, -n 'parse-options' -- "$@"`
 
 eval set -- "$OPTS"
 
@@ -80,6 +81,7 @@ while [[ $# -gt 0 ]]; do
       SMOKE_TESTS=true;
       AIR_TESTS=true;
       VR_TESTS=true;
+      MUJOCO_TESTS=true;
       UPLOAD_DOWNLOAD=true;
       shift ;;
     --libcarla-release )
@@ -106,6 +108,9 @@ while [[ $# -gt 0 ]]; do
     --python-api )
       PYTHON_API=true;
       shift ;;
+    --mujoco )
+      MUJOCO_TESTS=true;
+      shift ;;
     --benchmark )
       LIBCARLA_RELEASE=true;
       RUN_BENCHMARK=true;
@@ -127,7 +132,7 @@ done
 # 优先使用环境中的Python系统，以便构建的wheel文件与Boost库所匹配的Python版本一致。
 export PATH=/usr/bin:/bin:$PATH
 
-if ! { ${LIBCARLA_RELEASE} || ${LIBCARLA_DEBUG} || ${PYTHON_API} || ${SMOKE_TESTS} || ${AIR_TESTS} || ${VR_TESTS} || ${UPLOAD_DOWNLOAD}; }; then
+if ! { ${LIBCARLA_RELEASE} || ${LIBCARLA_DEBUG} || ${PYTHON_API} || ${SMOKE_TESTS} || ${AIR_TESTS} || ${VR_TESTS} || ${MUJOCO_TESTS} || ${UPLOAD_DOWNLOAD}; }; then
   fatal_error "Nothing selected to be done."
 fi
 
@@ -375,6 +380,21 @@ if ${AIR_TESTS} ; then
       ${CONDA_PY} ${SCRIPT} --port 3654 || fatal_error "Carla-Air example test failed: ${SCRIPT} (Python ${PY_VERSION})."
     done
     log "Finished Carla-Air Python API for Python ${PY_VERSION} example tests."
+  done
+  popd >/dev/null
+fi
+
+# ==============================================================================
+# -- Run MuJoCo example tests --------------------------------------------------
+# ==============================================================================
+
+if ${MUJOCO_TESTS} ; then
+  log "Running MuJoCo example tests..."
+  pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
+  for PY_VERSION in ${PY_VERSION_LIST[@]} ; do
+    CONDA_PY=$(get_conda_env_python ${PY_VERSION})
+    log "Running MuJoCo example tests for Python ${PY_VERSION}."
+    ${CONDA_PY} -m unittest -v test_send_gains || fatal_error "MuJoCo example tests failed (Python ${PY_VERSION})."
   done
   popd >/dev/null
 fi

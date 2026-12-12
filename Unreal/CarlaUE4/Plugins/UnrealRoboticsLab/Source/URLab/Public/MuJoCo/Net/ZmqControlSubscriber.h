@@ -61,6 +61,9 @@ private:
 
 	int32 ControlLogCounter = 0;
 
+	/** 已经提示过缺少 PD 控制器的关节体名称（避免重复刷日志）。 */
+	TSet<FString> WarnedMissingPDController;
+
 	void BuildCache(mjModel* m);
 	void BroadcastInfo(mjModel* m);
 };
