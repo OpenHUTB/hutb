@@ -28,11 +28,19 @@ class TestSnapshot(SyncSmokeTest):
 
         spawn_points = self.world.get_map().get_spawn_points()[:20]
         vehicles = self.world.get_blueprint_library().filter('vehicle.*')
-        batch = [(random.choice(vehicles), t) for t in spawn_points]
-        batch = [carla.command.SpawnActor(*args) for args in batch]
+        # 老城区的出生点间距太小，放不下最大的车辆：两辆 fusorosa 放在
+        # 相邻出生点会互相碰撞，导致第二辆出生失败。
+        vehicles = self.filter_vehicles_for_old_towns(vehicles)
+        spawns = [(random.choice(vehicles), t) for t in spawn_points]
+        batch = [carla.command.SpawnActor(bp, t) for bp, t in spawns]
         response = self.client.apply_batch_sync(batch, False)
 
-        self.assertFalse(any(x.error for x in response))
+        # 出错直接给出「出生点序号 + 车型 + 服务端错误」
+        errors = [
+            "spawn point {}: {} -> {}".format(i, bp.id, result.error)
+            for i, (result, (bp, _)) in enumerate(zip(response, spawns))
+            if result.error]
+        self.assertFalse(errors, "Spawn errors:\n" + "\n".join(errors))
         ids = [x.actor_id for x in response]
         self.assertEqual(len(ids), len(spawn_points))
 

@@ -23,6 +23,7 @@
 #include "MuJoCo/Core/MjArticulation.h"
 #include "MuJoCo/Core/Spec/MjSpecWrapper.h"
 #include "MuJoCo/Components/Controllers/MjArticulationController.h"
+#include "MuJoCo/Components/Controllers/MjPDController.h"
 #include "MuJoCo/Input/MjTwistController.h"
 #include "Misc/MessageDialog.h"
 #include "Engine/Blueprint.h"
@@ -258,6 +259,18 @@ void AMjArticulation::Setup(mjSpec* Spec, mjVFS* VFS)
     // 1b. 自动解析 bIsDefault 并从层次结构同步 ParentClassName。
     // 这确保了即使 OnBlueprintCompiled 尚未运行，也能正确。
     {
+        // 先清除历史遗留的 bIsDefault 标志：只有真正的 <default> 模板及其后代才应为 true。
+        // 否则上一次 Setup/编辑过程中误标的组件会被永久跳过
+        // （表现为 ValidateSpec / PostSetup 的 actuator/tendon 数量偏少）。
+        {
+            TArray<UMjComponent*> AllMjComponentsToReset;
+            GetComponents<UMjComponent>(AllMjComponentsToReset);
+            for (UMjComponent* Comp : AllMjComponentsToReset)
+            {
+                if (Comp) Comp->bIsDefault = false;
+            }
+        }
+
         TArray<UMjDefault*> AllDefaults;
         GetComponents<UMjDefault>(AllDefaults);
         for (UMjDefault* Def : AllDefaults)
@@ -427,11 +440,21 @@ void AMjArticulation::Setup(mjSpec* Spec, mjVFS* VFS)
 
     TArray<UMjActuator*> Actuators;
     GetComponents<UMjActuator>(Actuators);
+    int32 NumDefaultActuators = 0;
+    int32 NumRegisteredActuators = 0;
     for (UMjActuator* Actuator : Actuators)
     {
-        if (Actuator && !Actuator->bIsDefault)
-            Actuator->RegisterToSpec(*m_wrapper);
+        if (!Actuator) continue;
+        if (Actuator->bIsDefault)
+        {
+            ++NumDefaultActuators;
+            continue;
+        }
+        Actuator->RegisterToSpec(*m_wrapper);
+        ++NumRegisteredActuators;
     }
+    UE_LOG(LogURLab, Log, TEXT("[Setup] '%s' actuators: total=%d, defaults=%d, registered=%d"),
+        *GetName(), Actuators.Num(), NumDefaultActuators, NumRegisteredActuators);
 
     TArray<UMjContactPair*> ContactPairs;
     GetComponents<UMjContactPair>(ContactPairs);
@@ -612,12 +635,126 @@ void AMjArticulation::PostSetup(mjModel* Model, mjData* Data)
     // 并缓存它，以便 ApplyControls（物理线程）不必在每个步骤中迭代
     // OwnedComponents — 这种竞争会导致在 flex 负载下崩溃。
     CachedController = FindComponentByClass<UMjArticulationController>();
+
+    // 自动创建的控制器跟随属性/模型状态：属性被关闭、或重新编译后模型不再满足
+    // 条件（例如换成了 position 执行器）时，移除它并恢复直通控制。
+    // 用户在蓝图里手工添加的控制器（bAutoCreated=false）永远不会被移除。
+    // Cast<UMjPDController>(CachedController))把 CachedController
+    //  转成 UMjPDController* 赋给 AutoCtrl
+    if (UMjPDController* AutoCtrl = Cast<UMjPDController>(CachedController))
+    {
+        if (AutoCtrl->bAutoCreated && (!bAutoCreatePDController || !HasOnlyTorqueJointActuators()))
+        {
+            UE_LOG(LogURLab, Log,
+                TEXT("AMjArticulation::PostSetup - Removing auto-created UMjPDController from '%s' (auto-create disabled or model no longer torque-only)"),
+                *GetName());
+            AutoCtrl->DestroyComponent();
+            CachedController = nullptr;
+        }
+    }
+
+    // 从 MJCF 导入的机器人蓝图默认没有控制器。没有控制器时，ApplyControls() 会把
+    // ZMQ/UI 的位置目标直接写进 d->ctrl；对力矩型（motor）执行器而言这等于力矩指令，
+    // 位置目标未经 PD 换算，机器人会立即瘫倒（如 G1 导入后无法站立）。
+    // 这里自动补一个 PD 控制器并绑定执行器，使导入的机器人无需手工配置即可保持姿态。
+    if (!CachedController && bAutoCreatePDController)
+    {
+        CachedController = CreateAutoPDController();
+    }
+
     if (CachedController)
     {
         CachedController->Bind(m_model, m_data, ActuatorIdMap);
+
+        // 自动控制器第一次绑定后保持出生姿态：qpos0（MJCF joint ref）可能不是全零，
+        // 若目标保持默认 0，机器人会先被拉向全零姿态再等待 ZMQ 指令。
+        if (UMjPDController* AutoCtrl = Cast<UMjPDController>(CachedController))
+        {
+            if (AutoCtrl->bAutoCreated)
+            {
+                AutoCtrl->SeedTargetsFromInitialPose(m_model);
+            }
+        }
+
         UE_LOG(LogURLab, Log, TEXT("AMjArticulation::PostSetup - Bound controller '%s' with %d actuators"),
                *CachedController->GetClass()->GetName(), CachedController->GetNumBindings());
     }
+}
+
+bool AMjArticulation::HasOnlyTorqueJointActuators() const
+{
+    if (!m_model || ActuatorIdMap.Num() == 0) return false;
+
+    // 只检查本关节体自己的执行器：ActuatorIdMap 在 PostSetup 中按本 actor 的
+    // UMjActuator 组件构建。m_model 是整个关卡共享的编译结果，直接遍历 0..nu
+    // 会把其他关节体的执行器也算进来，导致多机器人关卡里误判。
+    for (const TPair<int32, UMjActuator*>& Elem : ActuatorIdMap)
+    {
+        const int32 ActId = Elem.Key;
+        if (ActId < 0 || ActId >= m_model->nu) return false;
+
+        // 与 UMjArticulationController::Bind 的筛选保持一致，只处理关节直连执行器。
+        // 只要存在非关节传动执行器就放弃自动创建：控制器激活后，未绑定的执行器
+        // 不会再收到直通控制值，会一直停在 0。
+        if (m_model->actuator_trntype[ActId] != mjTRN_JOINT &&
+            m_model->actuator_trntype[ActId] != mjTRN_JOINTINPARENT)
+        {
+            return false;
+        }
+
+        const int32 JointId = m_model->actuator_trnid[ActId * 2];
+        if (JointId < 0 || JointId >= m_model->njnt) return false;
+
+        // UMjArticulationController::Bind 会跳过自由/球关节，它们无法用单路 PD 控制。
+        const int32 JointType = m_model->jnt_type[JointId];
+        if (JointType == mjJNT_FREE || JointType == mjJNT_BALL) return false;
+
+        // 带偏置项的执行器（position / velocity / intvelocity 等）自身就是伺服：
+        // d->ctrl 已经是位置/速度目标，不能再被 PD 控制器改写成力矩。
+        if (m_model->actuator_biastype[ActId] != mjBIAS_NONE) return false;
+
+        // 只有固定增益、无内部状态的执行器才满足 actuator_force = gain * ctrl。
+        // 例如 damper 的 gaintype=AFFINE（力随速度变化），把 PD 力矩写进 ctrl
+        // 会变成正反馈；带激活状态的执行器也无法用单步 PD 律表达。
+        if (m_model->actuator_gaintype[ActId] != mjGAIN_FIXED) return false;
+        if (m_model->actuator_dyntype[ActId] != mjDYN_NONE) return false;
+    }
+    return true;
+}
+
+UMjPDController* AMjArticulation::CreateAutoPDController()
+{
+    if (!HasOnlyTorqueJointActuators())
+    {
+        UE_LOG(LogURLab, Verbose,
+            TEXT("AMjArticulation::PostSetup - '%s' has no controller and is not a pure torque-actuator articulation; "
+                 "skipping auto-created UMjPDController (direct ctrl pass-through stays active)"),
+            *GetName());
+        return nullptr;
+    }
+
+    // RF_Transient：这是运行时补出来的控制器，不应被保存进关卡/蓝图。
+    UMjPDController* PDCtrl = NewObject<UMjPDController>(
+        this, MakeUniqueObjectName(this, UMjPDController::StaticClass(), TEXT("MjPDController")), RF_Transient);
+    if (!PDCtrl) return nullptr;
+
+    // 标记来源，便于在重新编译 / 关闭自动创建时安全移除（见 PostSetup）。
+    PDCtrl->bAutoCreated = true;
+
+    // 运行时创建的组件必须注册，否则 FindComponentByClass()（例如
+    // ZmqControlSubscriber 的 set_gains 处理）看不到它。
+    PDCtrl->RegisterComponent();
+    if (!PDCtrl->IsRegistered())
+    {
+        UE_LOG(LogURLab, Warning,
+            TEXT("AMjArticulation::PostSetup - Failed to register auto-created UMjPDController on '%s'"), *GetName());
+        return nullptr;
+    }
+
+    UE_LOG(LogURLab, Log,
+        TEXT("AMjArticulation::PostSetup - Auto-created UMjPDController on '%s' for %d torque actuators"),
+        *GetName(), ActuatorIdMap.Num());
+    return PDCtrl;
 }
 
 void AMjArticulation::ApplyControls()
