@@ -215,6 +215,8 @@ if %DO_PACKAGE%==true (
         -archive^
         -archivedirectory="!BUILD_FOLDER!"^
         -package^
+        -MAXWORKERTHREADS=2^
+        -NumCookersToSpawn=1^
         -clientconfig=%PACKAGE_CONFIG%
 
     call "%UE4_ROOT%\Engine\Build\BatchFiles\RunUAT.bat"^
@@ -231,6 +233,8 @@ if %DO_PACKAGE%==true (
         -archive^
         -archivedirectory="!BUILD_FOLDER!"^
         -package^
+        -MAXWORKERTHREADS=2^
+        -NumCookersToSpawn=1^
         -clientconfig=%PACKAGE_CONFIG%
 
     if errorlevel 1 goto error_runUAT
