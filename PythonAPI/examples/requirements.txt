@@ -7,3 +7,4 @@ pygame
 matplotlib
 open3d
 Pillow
+opencv-python<5
