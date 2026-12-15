@@ -331,6 +331,7 @@ if ${DO_CARLA_RELEASE} ; then
   copy_if_changed "./PythonAPI/examples/ros2/" "${DESTINATION}/PythonAPI/examples/ros2"
   copy_if_changed "./PythonAPI/examples/air/" "${DESTINATION}/PythonAPI/examples/air"
   copy_if_changed "./PythonAPI/examples/data/" "${DESTINATION}/PythonAPI/examples/data"
+  copy_if_changed "./PythonAPI/examples/lib/" "${DESTINATION}/PythonAPI/examples/lib"
   copy_if_changed "./PythonAPI/course/" "${DESTINATION}/PythonAPI/course"
 
   copy_if_changed "./PythonAPI/util/*.py" "${DESTINATION}/PythonAPI/util/"

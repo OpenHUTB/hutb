@@ -28,9 +28,9 @@ except IndexError:
     pass
 
 from motion_primitve import motion_primitive
-from basic_PID import VehiclePIDController
+from basic_pid import VehiclePIDController
 
-from RRT_VO import RRT_VO
+from rrt_vo import RRT_VO
 
 
 # Render object to keep and pass the PyGame surface

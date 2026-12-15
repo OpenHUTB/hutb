@@ -25,7 +25,7 @@ import Controller
 
 # Script level imports
 sys.path.append(os.path.abspath(sys.path[0] + '/..'))
-# import Live_Plotter as lv   # Custom live plotting library
+# import live_plotter as lv   # Custom live plotting library
 import carla
 
 """
