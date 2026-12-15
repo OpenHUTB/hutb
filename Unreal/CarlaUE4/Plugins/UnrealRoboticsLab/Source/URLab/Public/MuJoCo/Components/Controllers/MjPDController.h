@@ -72,6 +72,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MuJoCo|PD Controller")
 	float DefaultTorqueLimit = 200.0f;
 
+	/**
+	 * @brief 若该组件是由 AMjArticulation 在运行时自动创建的，则为 true
+	 *        （因为机器人没有控制器，例如 MJCF 导入的情况）。
+	 * 当 bAutoCreatePDController 被关闭，或编译后的模型不再满足条件时，
+	 * 该标记使组件可被移除；蓝图里手工添加的控制器永远不会被置为 true。
+	 */
+	
+	UPROPERTY(Transient)
+	bool bAutoCreated = false;
+
+	/** 最近一次从模型推导出的力矩限幅值（用于检测用户是否手动覆盖）。 */
+	UPROPERTY(Transient)
+	TArray<float> LastDerivedTorqueLimits;
+
+	/**
+	 * @brief 从模型的参考姿态（mjModel::qpos0）初始化位置目标。
+	 * 仅对自动创建的控制器调用一次，使关节使用非零 `ref` 的 MJCF 模型
+	 * 保持出生姿态，而不是被驱动到角度 0。
+	 */
+	void SeedTargetsFromInitialPose(const mjModel* Model);
+
+	/** 目标是否已初始化（按控制器实例区分）。 */
+	UPROPERTY(Transient)
+	bool bTargetsSeeded = false;
+
 	// --- UMjArticulationController interface ---
 
 	virtual void Bind(mjModel* m, mjData* d, const TMap<int32, UMjActuator*>& ActuatorIdMap) override;
