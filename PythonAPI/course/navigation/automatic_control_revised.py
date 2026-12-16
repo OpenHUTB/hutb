@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 import glob
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../carla"))
 spectator_obj_list = []
 
 from agents.navigation.behavior_agent import BehaviorAgent
