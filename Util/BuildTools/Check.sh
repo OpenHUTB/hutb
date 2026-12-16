@@ -326,8 +326,8 @@ function restart_unreal_service {
   sleep 2
   pushd "${EXE_DIR}" >/dev/null
     if ! ${IS_DEBUG} ; then
-      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
-      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound /Game/Carla/Maps/Town03"
+      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound /Game/Carla/Maps/Town03 >>"${SERVER_LOG}" 2>&1 &
     else
       log "Unreal service is launching with command: ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
       nohup ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
