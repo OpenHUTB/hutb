@@ -28,8 +28,8 @@ except IndexError:
 
 import carla
 
-from carla_agent.navigation.local_planner import LocalPlanner, RoadOption
-from carla_agent.tools.misc import draw_waypoints
+from agents.navigation.local_planner import LocalPlanner, RoadOption
+from agents.tools.misc import draw_waypoints
 from carla_world import CarlaWorld
 from local_carla_api import Waypoint
 
