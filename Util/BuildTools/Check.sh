@@ -326,8 +326,8 @@ function restart_unreal_service {
   sleep 2
   pushd "${EXE_DIR}" >/dev/null
     if ! ${IS_DEBUG} ; then
-      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound /Game/Carla/Maps/Town03"
-      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound /Game/Carla/Maps/Town03 >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
+      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
     else
       log "Unreal service is launching with command: ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
       nohup ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
@@ -340,6 +340,13 @@ function restart_unreal_service {
     sleep 2
   done
   sleep 5
+  # 打包产物的默认地图是 Town10HD，命令行的地图参数会被 Carla 内部忽略；
+  # 这里在端口就绪后显式加载 Town03，与 smoke 用例的假定一致
+  # （旧版一次性会话靠上一个用例 tearDown 里的 load_world("Town03") 隐式切回）。
+  if [[ -n "${CONDA_PY:-}" ]] ; then
+    ${CONDA_PY} -c "import carla; c = carla.Client('127.0.0.1', 3654); c.set_timeout(60.0); c.load_world('Town03')" \
+      || log "warning: load_world(Town03) failed"
+  fi
 }
 
 if [[ -f "${EXE_PATH}" ]] ; then
