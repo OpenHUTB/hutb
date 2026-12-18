@@ -28,7 +28,7 @@ class TestSnapshot(SyncSmokeTest):
 
         spawn_points = self.world.get_map().get_spawn_points()[:20]
         vehicles = self.world.get_blueprint_library().filter('vehicle.*')
-        # 老城区的出生点间距太小，放不下最大的车辆：两辆 fusorosa 放在
+        # 出生点间距太小，放不下最大的车辆：两辆 fusorosa 放在
         # 相邻出生点会互相碰撞，导致第二辆出生失败。
         vehicles = self.filter_vehicles_for_old_towns(vehicles)
         spawns = [(random.choice(vehicles), t) for t in spawn_points]
