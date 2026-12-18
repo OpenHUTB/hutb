@@ -8,6 +8,9 @@ CURDIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )"
 source $(dirname "$0")/Vars.mk
 unset CURDIR
 
+# 发行版差异（目前只有 Ubuntu 24.04）：非 24.04 时只定义 HUTB_UBUNTU_2404=0
+source $(dirname "$0")/Ubuntu2404.sh
+
 if [ -n "${CARLA_BUILD_NO_COLOR}" ]; then
 
   function log {
