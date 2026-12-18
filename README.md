@@ -55,7 +55,7 @@
 ## 使用示例
 1. 在终端运行下面命令下载模拟器：
 	```shell
-	# Windows 系统的下载命令，运行 CarlaUE4.exe 启动模拟器
+	# Windows 系统的下载命令，运行 StartOpenHUTB.bat 启动模拟器
 	curl -fsSLo dl.bat https://openhutb.github.io/dl.bat && dl.bat
 
 	# Ubuntu 系统的下载命令，运行 CarlaUE4.sh 启动模拟器
