@@ -4,6 +4,10 @@ numpy>=1.18.4
 networkx
 Shapely
 pygame
-matplotlib
+matplotlib<3.9
 open3d
 Pillow
+opencv-contrib-python<5
+flask
+scipy
+imutils
