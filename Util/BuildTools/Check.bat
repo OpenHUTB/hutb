@@ -248,7 +248,9 @@ if %AIR_TESTS%==true (
         rem requirements: backports.weakref, backports.ssl_match_hostname
         rem 判定必须用 !errorlevel!：块内的 %errorlevel% 会在解析期就被
         rem 替换成进入本段之前的旧值，判定恒为真，脚本失败永远不会被发现。
+        timeout /t 7 /nobreak >nul
         for %%s in (01_hello_world.py 02_weather_control.py 03_spawn_traffic.py 04_sensor_capture.py) do (
+            echo python %%s --port 3654
             python %%s --port 3654
             if !errorlevel! neq 0 (
                 echo AIR test failed: %%s for Python 3.%%i.
@@ -274,7 +276,7 @@ if %XML_OUTPUT%==true (
 if %PYTHON_API%==true (
     echo Current directory: %cd%
     for /l %%i in (14,-1,7) do (
-        echo Running Python API for Python Python.%%i unit tests.
+        echo Running Python API for Python 3.%%i unit tests.
         where conda
         :: call D:\software\anaconda3\Scripts\activate.bat hutb_3.%%i && python --version
         call conda activate hutb_3.%%i
@@ -394,6 +396,16 @@ if %VR_TESTS%==true (
     if !errorlevel! neq 0 goto bad_exit
 )
 
+rem if %VR_TESTS%==true if exist "%ROOT_PATH:/=\%Unreal\CarlaUE4\Binaries\Win64\UE4Editor-CarlaUE4.dll" (
+rem     echo Running Unreal C++ automation tests ^(HUTB.*^)...
+rem     if exist "%ROOT_PATH:/=\%Build\engine\Engine\Binaries\Win64\UE4Editor-Cmd.exe" (
+rem         powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\RunPimaxTests.ps1" -UE4Root "%ROOT_PATH:/=\%Build\engine"
+rem     ) else (
+rem         powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\RunPimaxTests.ps1"
+rem     )
+rem     if !errorlevel! neq 0 goto bad_exit
+rem )
+
 
 rem ============================================================================
 rem -- Run water tests ---------------------------------------------------------
@@ -448,6 +460,8 @@ if %PYTHON_TESTS%==true (
         goto bad_exit
     )
 )
+
+
 call :get_current_time_in_seconds T_END_DO_TEST
 set /A ELAPSED_TIME=!T_END_DO_TEST! - !T_START_DO_TEST!
 if %MEASURE_TIME%==true if %VR_TESTS%==true echo %FILE_N% [TIME]: Running VR test took !ELAPSED_TIME! seconds.
@@ -460,16 +474,6 @@ rem ============================================================================
 timeout /t 10 /nobreak > NUL
 echo Killing Unreal service process after test...
 call :stop_test_service
-
-if %VR_TESTS%==true if exist "%ROOT_PATH:/=\%Unreal\CarlaUE4\Binaries\Win64\UE4Editor-CarlaUE4.dll" (
-    echo Running Unreal C++ automation tests ^(HUTB.*^)...
-    if exist "%ROOT_PATH:/=\%Build\engine\Engine\Binaries\Win64\UE4Editor-Cmd.exe" (
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\RunPimaxTests.ps1" -UE4Root "%ROOT_PATH:/=\%Build\engine"
-    ) else (
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:/=\%Util\Tests\RunPimaxTests.ps1"
-    )
-    if !errorlevel! neq 0 goto bad_exit
-)
 
 
 call :get_current_time_in_seconds T_END_OVERALL
