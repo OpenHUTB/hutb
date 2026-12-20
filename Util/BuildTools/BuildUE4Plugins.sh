@@ -171,6 +171,16 @@ if [ "$BUILD_AIR" = "true" ]; then
     cp -a \
        "$AIR_BUILD_PATH/Unreal/Plugins/AirSim" \
        "$AIR_PLUGIN_PATH"
+
+    # Linux 区分大小写：AirSim 的 SensorFusionSubsystem.cpp 引用了
+    # HAL/PlatformFileManager.h，UE4.26 实际头文件是 HAL/PlatformFilemanager.h
+    for f in \
+        "$AIR_PLUGIN_PATH/Source/SensorFusionSubsystem.cpp" \
+        "$AIR_PLUGIN_PATH/AirSim/Source/SensorFusionSubsystem.cpp"; do
+        if [ -f "$f" ]; then
+            sed -i 's#HAL/PlatformFileManager.h#HAL/PlatformFilemanager.h#g' "$f"
+        fi
+    done
 fi
 
 
