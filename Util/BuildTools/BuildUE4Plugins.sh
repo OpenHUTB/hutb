@@ -200,7 +200,14 @@ if [ "$BUILD_AIR" = "true" ]; then
     # cp -a 在目标已存在时会拷成 AirSim/AirSim/（套娃），且跨 run / 多次调用存在竞态；
     # 改为镜像同步：目标中多出来的文件（含嵌套目录）一律删除，结果始终与源一致
     mkdir -p "$AIR_PLUGIN_PATH"
-    rsync -a --delete "$AIR_BUILD_PATH/Unreal/Plugins/AirSim/" "$AIR_PLUGIN_PATH/"
+    # Binaries/Intermediate/Saved 是 UE 编译产物（AirSim 源码里没有），必须排除在镜像删除之外，
+    # 否则会删掉 libUE4Editor-AirSim.so，打包 cook 时报 Unable to load module 'AirSim'
+    # （20.04 的 make package 与 24.04 的 UPLOAD=true 都会踩到）。
+    rsync -a --delete \
+      --exclude='/Binaries/' \
+      --exclude='/Intermediate/' \
+      --exclude='/Saved/' \
+      "$AIR_BUILD_PATH/Unreal/Plugins/AirSim/" "$AIR_PLUGIN_PATH/"
 
     if [ "${HUTB_UBUNTU_2404:-0}" = "1" ]; then
       # 24.04：AirSim.Build.cs 的 rpclib 去重与异常运行时统一
