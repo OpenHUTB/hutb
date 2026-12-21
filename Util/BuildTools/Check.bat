@@ -428,7 +428,7 @@ call :get_current_time_in_seconds T_START_DO_TEST
 
 
 if %SENSOR_TESTS%==true (
-    echo Testing sensor fusion (unified outlet on ZMQ 5560)...
+    echo Testing sensor fusion - unified outlet on ZMQ 5560...
     echo Current directory: %cd%
     for /l %%i in (14,-1,7) do (
         echo Running sensor-fusion tests for Python 3.%%i
