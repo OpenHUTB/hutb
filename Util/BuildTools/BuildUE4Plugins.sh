@@ -142,6 +142,9 @@ if [ "$BUILD_AIR" = "true" ]; then
         git pull
     else 
         echo "Air cache directory: $CACHE_DIR/AirSim"
+        # cp -a nests (DST/AirSim) when DST already exists (e.g. a partial/old copy);
+        # remove it first so the cache copy / clone below is exact.
+        rm -rf "${AIR_BUILD_PATH:?AIR_BUILD_PATH is empty}"
         if [ -d "$CACHE_DIR/AirSim" ]; then
            cp -a "$CACHE_DIR/AirSim" "$AIR_BUILD_PATH"
         else 
@@ -168,6 +171,9 @@ if [ "$BUILD_AIR" = "true" ]; then
     # 绕过代理，以解决通过代理失败的外部下载（例如 gitlab.com SSL）问题
     env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY ./setup.sh
     ./build.sh 
+    # cp -a nests (DST/AirSim) when DST already exists, so the top-level plugin dir
+    # would keep missing/stale files. Remove any previous copy first.
+    rm -rf "${AIR_PLUGIN_PATH:?AIR_PLUGIN_PATH is empty}"
     cp -a \
        "$AIR_BUILD_PATH/Unreal/Plugins/AirSim" \
        "$AIR_PLUGIN_PATH"
