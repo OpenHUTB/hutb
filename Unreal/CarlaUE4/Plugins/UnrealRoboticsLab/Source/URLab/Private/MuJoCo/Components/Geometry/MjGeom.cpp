@@ -292,6 +292,13 @@ void UMjGeom::ExportTo(mjsGeom* Geom, mjsDefault* Default)
     else
     {
         FVector Location = GetRelativeLocation();
+        FQuat Quat = GetRelativeRotation().Quaternion();
+        if (bHasFallbackBoxCenter)
+        {
+            // FallbackBoxCenter 在 geom 局部空间（UE cm），按 geom 姿态转到父级空间后
+            // 叠加到 geom 位置，仅用于导出 Geom->pos。
+            Location += Quat.RotateVector(FallbackBoxCenter);
+        }
         if (!Location.IsZero())
         {
             double pos[3] = { 0, 0, 0 };
@@ -301,7 +308,6 @@ void UMjGeom::ExportTo(mjsGeom* Geom, mjsDefault* Default)
             Geom->pos[2] = pos[2];
         }
 
-        FQuat Quat = GetRelativeRotation().Quaternion();
         if (!Quat.IsIdentity())
         {
             double quat[4] = { 1, 0, 0, 0 };
@@ -534,6 +540,8 @@ void UMjGeom::RegisterToSpec(FMujocoSpecWrapper& Wrapper, mjsBody* ParentBody)
 {
     if (!ParentBody) return;
     if (bDisabledByDecomposition) return; // 分解的源几何体 — 改为注册 hull 子几何体
+    bHasFallbackBoxCenter = false;
+    FallbackBoxCenter = FVector::ZeroVector;
 
     // 当 MjClassName 为空时，
     // 传递 nullptr 以使 MuJoCo 自动应用父体的子类默认值（MuJoCo 3.x spec API 行为）。
@@ -652,10 +660,21 @@ void UMjGeom::RegisterToSpec(FMujocoSpecWrapper& Wrapper, mjsBody* ParentBody)
         {
             if (UStaticMesh* SourceMesh = MeshSourceSMC->GetStaticMesh())
             {
-                const FVector LocalExtentM = SourceMesh->GetBoundingBox().GetExtent() * 0.01; // cm -> m
+                // 用 SMC 相对 geom 的变换把网格局部包围盒转到 geom 局部空间。
+                // 导入的 STL 网格常以关节原点建模，包围盒中心并不在原点
+                // （例如膝盖/小腿网格整体在原点下方），所以同时保留尺寸与中心偏移。
+                FTransform MeshRel = MeshSourceSMC->GetRelativeTransform();
+                if (MeshSourceSMC->GetAttachParent() != this)
+                {
+                    MeshRel = MeshSourceSMC->GetComponentTransform().GetRelativeTransform(GetComponentTransform());
+                }
+                const FBox BoxGeom = SourceMesh->GetBoundingBox().TransformBy(MeshRel);
+                const FVector LocalExtentM = BoxGeom.GetExtent() * 0.01; // cm -> m
                 if (LocalExtentM.GetMin() > 1e-4 && LocalExtentM.GetMax() < 100.0)
                 {
                     ExtentM = LocalExtentM;
+                    FallbackBoxCenter = BoxGeom.GetCenter();
+                    bHasFallbackBoxCenter = true;
                     bHasExtent = true;
                 }
             }
@@ -666,9 +685,13 @@ void UMjGeom::RegisterToSpec(FMujocoSpecWrapper& Wrapper, mjsBody* ParentBody)
         Size = ExtentM;
         bOverride_Size = true;
         SizeParamsCount = 3;
+        double CenterMj[3] = { 0, 0, 0 };
+        MjUtils::UEToMjPosition(FallbackBoxCenter, CenterMj);
         UE_LOG(LogURLab, Warning,
-            TEXT("[MjGeom] '%s' 网格 '%s' 未注册（打包版无 CPU 数据），退化为包围盒 (%.3f, %.3f, %.3f) m%s"),
-            *GetName(), *MeshName, ExtentM.X, ExtentM.Y, ExtentM.Z, bHasExtent ? TEXT("") : TEXT("（兜底尺寸）"));
+            TEXT("[MjGeom] '%s' 网格 '%s' 未注册（打包版无 CPU 数据），退化为包围盒 extent=(%.3f, %.3f, %.3f) center=(%.3f, %.3f, %.3f) m%s"),
+            *GetName(), *MeshName, ExtentM.X, ExtentM.Y, ExtentM.Z,
+            CenterMj[0], CenterMj[1], CenterMj[2],
+            bHasExtent ? TEXT("") : TEXT("（兜底尺寸）"));
         MeshName.Empty();
     }
 

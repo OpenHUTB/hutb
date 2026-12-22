@@ -143,6 +143,14 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MuJoCo|Controllers")
     bool bAutoCreatePDController = true;
 
+    /** 自动创建 PD 控制器时使用的默认位置增益（G1 等力矩型机器人需要约 300 才能出生站稳）。 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MuJoCo|Controllers")
+    float AutoPDDefaultKp = 300.0f;
+
+    /** 自动创建 PD 控制器时使用的默认速度增益。 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MuJoCo|Controllers")
+    float AutoPDDefaultKv = 5.0f;
+
     /** @brief Fires when the simulation is reset (qpos/qvel cleared). Use this to reset robot logic. */
     UPROPERTY(BlueprintAssignable, Category = "MuJoCo|Events")
     FOnMjSimulationReset OnSimulationReset;

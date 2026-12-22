@@ -24,7 +24,7 @@ URLab_Bridge/src/urlab_policy/unreal_env.py::send_gains 是等价的库内接口
 默认针对 URLab_Bridge/RoboJuDo/assets 下的 G1 29 自由度模型。关节列表从
 该 MJCF 的 <actuator> 条目中读取；如果需要覆盖，使用 --joints 参数。
 
-自动化测试：make check.mujoco
+自动化测试：make check.mujoco（打包版 G1 测试）
 """
 
 import argparse
@@ -40,6 +40,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_XML = (REPO_ROOT / "Unreal" / "CarlaUE4" / "Plugins" /
                "UnrealRoboticsLab" / "URLab_Bridge" / "RoboJuDo" / "assets" /
                "robots" / "g1" / "g1_29dof_rev_1_0.xml")
+DEFAULT_LIBZMQ = (REPO_ROOT / "Unreal" / "CarlaUE4" / "Plugins" /
+                  "UnrealRoboticsLab" / "third_party" / "install" /
+                  "libzmq" / "lib" / "libzmq.so.5")
 
 STATE_ENDPOINT = "tcp://127.0.0.1:5555"
 CONTROL_ENDPOINT = "tcp://127.0.0.1:5556"
@@ -56,12 +59,13 @@ lib = None
 
 
 def load_libzmq():
-    for soname in ("libzmq.so.5", "libzmq.so"):
+    candidates = ("libzmq.so.5", "libzmq.so", str(DEFAULT_LIBZMQ))
+    for soname in candidates:
         try:
             return C.CDLL(soname)
         except OSError:
             continue
-    sys.exit("libzmq not found (tried libzmq.so.5, libzmq.so)")
+    sys.exit(f"libzmq not found (tried {', '.join(candidates)})")
 
 
 def load_joint_names(xml_path: Path):
@@ -111,6 +115,8 @@ def main():
     ap.add_argument("--control-endpoint", default=CONTROL_ENDPOINT)
     ap.add_argument("--rate", type=float, default=0.25,
                     help="两次 set_gains 消息之间的间隔秒数（默认 0.25）")
+    ap.add_argument("--observe-only", action="store_true",
+                    help="只订阅 base_z，不发送 set_gains")
     args = ap.parse_args()
 
     if args.joints:
@@ -175,7 +181,7 @@ def main():
                         last_status = now
 
             now = time.monotonic()
-            if prefix and now - last_send >= args.rate:
+            if prefix and not args.observe_only and now - last_send >= args.rate:
                 topic = f"{prefix}/set_gains ".encode()
                 lib.zmq_send(pub, topic, len(topic), ZMQ_SNDMORE)
                 lib.zmq_send(pub, gains, len(gains), 0)
