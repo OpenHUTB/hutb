@@ -173,6 +173,18 @@ if %SENSOR_TESTS%==true (
     echo switch to SENSOR FUSION configuration by replacing the settings.json file
     if exist "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_sensorfusion.json" (
         copy /Y "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_sensorfusion.json" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json"
+    ) else (
+        echo [sensorfusion] settings_sensorfusion.json not found in package, use repo copy instead
+        copy /Y "%ROOT_PATH:/=\%Unreal\CarlaUE4\settings_sensorfusion.json" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json"
+    )
+    if errorlevel 1 (
+        echo [sensorfusion] ERROR: failed to copy settings_sensorfusion.json to settings.json
+        goto bad_exit
+    )
+    findstr /C:"SensorFusion" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json" >nul
+    if errorlevel 1 (
+        echo [sensorfusion] ERROR: settings.json has no SensorFusion block - SensorFusion.Enabled is not true
+        goto bad_exit
     )
 )
 
