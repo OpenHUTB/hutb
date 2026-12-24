@@ -1,0 +1,77 @@
+{
+  "SettingsVersion": 1.2,
+  "SimMode": "Multirotor+Rov",
+  "RovApiServerPort": 41452,
+  "ClockSpeed": 1,
+  "ZBed": -30.0,
+  "EnableDepthClamp": true,
+  "BedStiffness": 2000.0,
+  "BedDamping": 300.0,
+  "BedContactMargin": 0.5,
+  "BedClampMargin": 0.3,
+  "EnableNeutralBuoyancy": true,
+  "EnableHydrodynamicDamping": true,
+  "OffZ": 0.05,
+  "PawnPaths": {
+    "DefaultQuadrotor": {
+      "PawnBP": "Class'/AirSim/Blueprints/BP_FlyingPawn.BP_FlyingPawn_C'"
+    },
+    "DefaultRov": {
+      "PawnBP": "Class'/Script/AirSim.RovPawn'"
+    }
+  },
+  "Vehicles": {
+    "SimpleFlight": {
+      "VehicleType": "SimpleFlight",
+      "DefaultVehicleState": "Armed",
+      "PawnPath": "DefaultQuadrotor",
+      "AutoCreate": true,
+      "AllowAPIAlways": true
+    },
+    "RovSimple": {
+      "VehicleType": "RovSimple",
+      "DefaultVehicleState": "Armed",
+      "PawnPath": "DefaultRov",
+      "AutoCreate": true,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "RC": {
+        "RemoteControlID": 1,
+        "AllowAPIWhenDisconnected": false
+      },
+      "ZBed": -30.0,
+      "EnableDepthClamp": true,
+      "BedStiffness": 2000.0,
+      "BedDamping": 300.0,
+      "BedContactMargin": 0.5,
+      "BedClampMargin": 0.3,
+      "EnableNeutralBuoyancy": true,
+      "EnableHydrodynamicDamping": true,
+      "OffZ": 0.05,
+      "Sensors": {
+        "barometer": { "SensorType": 1, "Enabled": true },
+        "imu": { "SensorType": 2, "Enabled": true },
+        "magnetometer": { "SensorType": 4, "Enabled": true },
+        "downward_sonar": {
+          "SensorType": 5,
+          "Enabled": true,
+          "MinDistance": 0.1,
+          "MaxDistance": 50.0,
+          "X": 0.0,
+          "Y": 0.0,
+          "Z": 0.15,
+          "Pitch": -90.0,
+          "Roll": 0.0,
+          "Yaw": 0.0
+        }
+      },
+      "X": 61.3,
+      "Y": -67.5,
+      "Z": 75.5,
+      "Pitch": 0.0,
+      "Roll": 0.0,
+      "Yaw": 0.0
+    }
+  },
+  "ViewMode": "FlyWithMe"
+}

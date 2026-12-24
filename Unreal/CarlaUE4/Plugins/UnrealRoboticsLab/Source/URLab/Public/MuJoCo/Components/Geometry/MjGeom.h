@@ -339,6 +339,14 @@ public:
     UPROPERTY()
     int32 SizeParamsCount = 0;
 
+    /**
+     * @brief 打包版缺网格 CPU 数据、退化为包围盒时的网格包围盒中心偏移（geom 局部空间，UE cm）。
+     * 仅用于导出 Geom->pos，不改变 UE 组件变换
+     * （否则会把挂在该 geom 下的视觉 StaticMeshComponent 一起平移）。
+     */
+    bool bHasFallbackBoxCenter = false;
+    FVector FallbackBoxCenter = FVector::ZeroVector;
+
 	// --- Visuals (with override toggle) ---
     
     /** @brief Override toggle for Rgba. */

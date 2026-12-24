@@ -245,6 +245,16 @@ PY
       # UBT 会把链接命令缓存进 Makefile.bin，删掉才能按新的 Build.cs 重新生成
       find Unreal/CarlaUE4/Intermediate/Build/Linux -name 'Makefile.bin' -delete 2>/dev/null || true
     fi
+
+    # Linux 区分大小写：AirSim 的 SensorFusionSubsystem.cpp 引用了
+    # HAL/PlatformFileManager.h，UE4.26 实际头文件是 HAL/PlatformFilemanager.h
+    for f in \
+        "$AIR_PLUGIN_PATH/Source/SensorFusionSubsystem.cpp" \
+        "$AIR_PLUGIN_PATH/AirSim/Source/SensorFusionSubsystem.cpp"; do
+        if [ -f "$f" ]; then
+            sed -i 's#HAL/PlatformFileManager.h#HAL/PlatformFilemanager.h#g' "$f"
+        fi
+    done
 fi
 
 
