@@ -42,7 +42,7 @@ VR_TESTS=false
 PYTHON_API=false
 RUN_BENCHMARK=false
 AIR_TESTS=false
-MUJOCO_TESTS=false
+MUJOCO_PD_PACKAGED_TESTS=false
 MEASURE_TIME=true
 UPLOAD_DOWNLOAD=false
 
@@ -81,7 +81,7 @@ while [[ $# -gt 0 ]]; do
       SMOKE_TESTS=true;
       AIR_TESTS=true;
       VR_TESTS=true;
-      MUJOCO_TESTS=true;
+      MUJOCO_PD_PACKAGED_TESTS=true;
       UPLOAD_DOWNLOAD=true;
       shift ;;
     --libcarla-release )
@@ -109,7 +109,7 @@ while [[ $# -gt 0 ]]; do
       PYTHON_API=true;
       shift ;;
     --mujoco )
-      MUJOCO_TESTS=true;
+      MUJOCO_PD_PACKAGED_TESTS=true;
       shift ;;
     --benchmark )
       LIBCARLA_RELEASE=true;
@@ -132,7 +132,7 @@ done
 # 优先使用环境中的Python系统，以便构建的wheel文件与Boost库所匹配的Python版本一致。
 export PATH=/usr/bin:/bin:$PATH
 
-if ! { ${LIBCARLA_RELEASE} || ${LIBCARLA_DEBUG} || ${PYTHON_API} || ${SMOKE_TESTS} || ${AIR_TESTS} || ${VR_TESTS} || ${MUJOCO_TESTS} || ${UPLOAD_DOWNLOAD}; }; then
+if ! { ${LIBCARLA_RELEASE} || ${LIBCARLA_DEBUG} || ${PYTHON_API} || ${SMOKE_TESTS} || ${AIR_TESTS} || ${VR_TESTS} || ${MUJOCO_PD_PACKAGED_TESTS} || ${UPLOAD_DOWNLOAD}; }; then
   fatal_error "Nothing selected to be done."
 fi
 
@@ -297,22 +297,29 @@ ls -1t "${CHECK_LOG_DIR}"/CarlaUE4_smoke_test_*.log 2>/dev/null | tail -n +21 | 
 # 用后台方式启动服务，否则会卡住（对应 bat 的 start）。
 # 防止启动时弹出 Choose Vehicle 导致服务卡住、smoke 测试失败（对应 bat 注释）。
 function restart_unreal_service {
+  # $1: 额外的 UE 命令行参数（默认无）
+  # $2: 启动后等待的端口（默认 CARLA RPC 3654；打包 MuJoCo 测试等 ZMQ 5555）
+  local EXTRA_ARGS="${1:-}"
+  local WAIT_PORT="${2:-3654}"
   # 杀掉占用 3654 端口的旧服务进程（对应 bat：netstat + taskkill）
   fuser -k 3654/tcp 2>/dev/null || pkill -f "CarlaUE4.sh" 2>/dev/null || true
+  if ${MUJOCO_PD_PACKAGED_TESTS}; then
+    fuser -k 5555/tcp 5556/tcp 2>/dev/null || true
+  fi
   sleep 5
   pushd "${EXE_DIR}" >/dev/null
     if ! ${IS_DEBUG} ; then
-      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
-      nohup ${EXE_PATH} -RenderOffscreen --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
+      nohup ${EXE_PATH} -RenderOffscreen ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
     else
-      log "Unreal service is launching with command: ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
-      nohup ${EXE_PATH} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
+      nohup ${EXE_PATH} ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
     fi
   popd >/dev/null
-  # 等 RPC 端口就绪再开跑（对应 bat 的 timeout /t 10）
+  # 等测试端口就绪再开跑（对应 bat 的 timeout /t 10）
   for _ in $(seq 1 60) ; do
-    # 谁占着 TCP 3654 端口。有进程占用 → 返回 0；没有 → 返回 1。
-    fuser -n tcp 3654 >/dev/null 2>&1 && break
+    # 谁占着 WAIT_PORT 端口。有进程占用 → 返回 0；没有 → 返回 1。
+    fuser -n tcp "${WAIT_PORT}" >/dev/null 2>&1 && break
     sleep 2
   done
   sleep 5
@@ -385,18 +392,38 @@ if ${AIR_TESTS} ; then
 fi
 
 # ==============================================================================
-# -- Run MuJoCo example tests --------------------------------------------------
+# -- Run packaged MuJoCo G1 PD tests -------------------------------------------
 # ==============================================================================
 
-if ${MUJOCO_TESTS} ; then
-  log "Running MuJoCo example tests..."
-  pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
-  for PY_VERSION in ${PY_VERSION_LIST[@]} ; do
-    CONDA_PY=$(get_conda_env_python ${PY_VERSION})
-    log "Running MuJoCo example tests for Python ${PY_VERSION}."
-    ${CONDA_PY} -m unittest -v test_send_gains || fatal_error "MuJoCo example tests failed (Python ${PY_VERSION})."
+if ${MUJOCO_PD_PACKAGED_TESTS} ; then
+  log "Running packaged MuJoCo G1 PD tests..."
+  SERVER_LOG="${CHECK_LOG_DIR}/CarlaUE4_mujoco_pd_packaged_$(date +%Y%m%d_%H%M%S).log"
+  export MJ_SERVER_LOG="${SERVER_LOG}"
+  ls -1t "${CHECK_LOG_DIR}"/CarlaUE4_mujoco_pd_packaged_*.log 2>/dev/null | tail -n +21 | xargs -r rm -f || true
+
+  # 打包版默认打开 Town10HD；测试直接在该地图中运行，不需要切图。
+  restart_unreal_service
+
+  # 等待地图加载后 AAMjManager 启动 ZMQ 5555。
+  for _ in $(seq 1 60) ; do
+    fuser -n tcp 5555 >/dev/null 2>&1 && break
+    sleep 2
   done
-  popd >/dev/null
+  sleep 2
+
+  for PY_VERSION in "${PY_VERSION_LIST[@]}" ; do
+    CONDA_PY=$(get_conda_env_python "${PY_VERSION}")
+    log "Running packaged MuJoCo G1 PD tests for Python ${PY_VERSION}."
+    pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
+      if ! ${CONDA_PY} -m unittest -v test_packaged_g1_pd ; then
+        popd >/dev/null
+        fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
+        fatal_error "Packaged MuJoCo G1 PD tests failed (Python ${PY_VERSION}). Server log: ${MJ_SERVER_LOG}"
+      fi
+    popd >/dev/null
+  done
+
+  fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
 fi
 
 # ==============================================================================

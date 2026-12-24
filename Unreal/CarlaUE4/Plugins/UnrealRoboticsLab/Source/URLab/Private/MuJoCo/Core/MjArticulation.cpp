@@ -741,6 +741,11 @@ UMjPDController* AMjArticulation::CreateAutoPDController()
     // 标记来源，便于在重新编译 / 关闭自动创建时安全移除（见 PostSetup）。
     PDCtrl->bAutoCreated = true;
 
+    // 默认增益必须足以让常见力矩型机器人出生即站稳（G1 实测 Kp≈300/Kv≈5）；
+    // 之后仍可通过 set_gains / Blueprint 覆盖。
+    PDCtrl->DefaultKp = AutoPDDefaultKp;
+    PDCtrl->DefaultKv = AutoPDDefaultKv;
+
     // 运行时创建的组件必须注册，否则 FindComponentByClass()（例如
     // ZmqControlSubscriber 的 set_gains 处理）看不到它。
     PDCtrl->RegisterComponent();
