@@ -1,3 +1,4 @@
 cache
 *.json
 *.gif
+!data/town01_waypoints.json
