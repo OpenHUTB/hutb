@@ -5,3 +5,4 @@ nose2
 # pygame
 backports.weakref
 backports.ssl_match_hostname
+pyzmq

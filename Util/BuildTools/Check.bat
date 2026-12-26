@@ -49,6 +49,7 @@ set PYTHON_API=false
 set RUN_BENCHMARK=false
 set AIR_TESTS=false
 set WATER_TESTS=false
+set SENSOR_TESTS=false
 set PYTHON_TESTS=false
 set MEASURE_TIME=true
 set UPLOAD_DOWNLOAD=false
@@ -115,6 +116,11 @@ if not "%1"=="" (
         shift
     )
 
+    if "%1"=="--sensorfusion" (
+        set SENSOR_TESTS=true
+        shift
+    )
+
     if "%1"=="--vr" (
         set VR_TESTS=true
         shift
@@ -160,6 +166,25 @@ if %WATER_TESTS%==true (
     echo switch to WATER configuration by replacing the settings.json file
     if exist "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_rov.json" (
         copy /Y "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_rov.json" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json"
+    )
+)
+
+if %SENSOR_TESTS%==true (
+    echo switch to SENSOR FUSION configuration by replacing the settings.json file
+    if exist "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_sensorfusion.json" (
+        copy /Y "%BUILD_FOLDER:/=\%WindowsNoEditor\settings_sensorfusion.json" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json"
+    ) else (
+        echo [sensorfusion] settings_sensorfusion.json not found in package, use repo copy instead
+        copy /Y "%ROOT_PATH:/=\%Unreal\CarlaUE4\settings_sensorfusion.json" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json"
+    )
+    if errorlevel 1 (
+        echo [sensorfusion] ERROR: failed to copy settings_sensorfusion.json to settings.json
+        goto bad_exit
+    )
+    findstr /C:"SensorFusion" "%BUILD_FOLDER:/=\%WindowsNoEditor\settings.json" >nul
+    if errorlevel 1 (
+        echo [sensorfusion] ERROR: settings.json has no SensorFusion block - SensorFusion.Enabled is not true
+        goto bad_exit
     )
 )
 
@@ -405,6 +430,30 @@ rem         powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT_PATH:
 rem     )
 rem     if !errorlevel! neq 0 goto bad_exit
 rem )
+
+
+rem ============================================================================
+rem -- Run sensor-fusion tests -------------------------------------------------
+rem ============================================================================
+
+call :get_current_time_in_seconds T_START_DO_TEST
+
+
+if %SENSOR_TESTS%==true (
+    echo Testing sensor fusion - unified outlet on ZMQ 5560...
+    echo Current directory: %cd%
+    for /l %%i in (14,-1,7) do (
+        echo Running sensor-fusion tests for Python 3.%%i
+        call conda activate hutb_3.%%i
+        echo Current Python path: 
+        where python
+        python ./sensorfusion/test_sensor_fusion.py --carla-port 3654
+        if !errorlevel! neq 0 (
+            echo Sensor-fusion test failed with errorlevel !errorlevel! for Python 3.%%i.
+            goto bad_exit
+        )
+    )
+)
 
 
 rem ============================================================================
