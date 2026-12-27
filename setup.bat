@@ -16,6 +16,9 @@ set interactive=false
 set python_path=python
 set python_root=
 
+rem 尝试限制最大核心数，避免打包时占用过多 CPU 资源导致系统卡顿
+set /a MaxProcessorCount=%NUMBER_OF_PROCESSORS% / 3
+
 
 rem -- extract dependencies --
 
