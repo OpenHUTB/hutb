@@ -97,6 +97,9 @@ check.vr:
 check.water:
 	@"${CARLA_BUILD_TOOLS_FOLDER}/Check.bat" --water $(ARGS)
 
+check.sensorfusion:
+	@"${CARLA_BUILD_TOOLS_FOLDER}/Check.bat" --sensorfusion $(ARGS)
+
 check.python:
 	@"${CARLA_BUILD_TOOLS_FOLDER}/Check.bat" --python $(ARGS)
 

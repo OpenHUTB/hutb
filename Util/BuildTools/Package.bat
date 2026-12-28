@@ -305,6 +305,8 @@ if %DO_COPY_FILES%==true (
     echo f | xcopy /y "!XCOPY_FROM!Unreal\CarlaUE4\settings_drone.json" "!XCOPY_TO!settings_drone.json"
     :: 水下机器人载具配置文件
     echo f | xcopy /y "!XCOPY_FROM!Unreal\CarlaUE4\settings_rov.json"    "!XCOPY_TO!settings_rov.json"
+    :: 陆海空一体传感器测试配置（双模式 + SensorFusion 统一出口）
+    echo f | xcopy /y "!XCOPY_FROM!Unreal\CarlaUE4\settings_sensorfusion.json" "!XCOPY_TO!settings_sensorfusion.json"
     :: AirSim 联合仿真示例与测试套件
     echo d | xcopy /y /s "!XCOPY_FROM!PythonAPI\examples\air"                     "!XCOPY_TO!PythonAPI\examples\air"
     
