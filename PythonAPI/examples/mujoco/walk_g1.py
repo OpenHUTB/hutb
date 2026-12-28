@@ -191,6 +191,15 @@ PD_KP = 300.0
 PD_KV = 5.0
 
 
+def _jit_load(torch, path, device):
+    """兼容不同 torch 版本加载 TorchScript：新版移除了 torch.jit.load。"""
+    load = getattr(torch.jit, "load", None)
+    if load is None:
+        from torch.jit import _serialization
+        load = _serialization.load
+    return load(str(path), map_location=device)
+
+
 class AmoPolicy:
     """URLab/Unreal 下运行 G1 AMO 策略所需的最小推理实现。"""
 
@@ -218,7 +227,7 @@ class AmoPolicy:
             if not path.is_file():
                 sys.exit("AMO model file not found: %s" % path)
 
-        self.model = torch.jit.load(str(policy_file), map_location=device)
+        self.model = _jit_load(torch, policy_file, device)
         self.model.eval()
         if device == "cpu":
             # AMO 的 jit 模型内部硬编码了 torch.device("cuda:0") 的 zeros，
@@ -231,7 +240,7 @@ class AmoPolicy:
                         node.removeAttribute("value")
                         node.s_("value", "cpu")
 
-        self.adapter = torch.jit.load(str(adapter_file), map_location=device)
+        self.adapter = _jit_load(torch, adapter_file, device)
         self.adapter.eval()
         try:
             stats = torch.load(str(norm_file), map_location=device,
