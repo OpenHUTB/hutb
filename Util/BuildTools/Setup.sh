@@ -56,9 +56,17 @@ source $(dirname "$0")/Environment.sh
 #export CXX="$UE4_ROOT/Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v17_clang-10.0.1-centos7/x86_64-unknown-linux-gnu/bin/clang++"
 #export PATH="$UE4_ROOT/Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v17_clang-10.0.1-centos7/x86_64-unknown-linux-gnu/bin:$PATH"
 
-export CC=/usr/bin/clang
-export CXX=/usr/bin/clang++
-export PATH=/usr/bin:/bin:$PATH                              
+# Ubuntu 24.04：系统 clang 与引擎自带的 libc++10 不兼容，改用引擎自带 clang
+# 其它系统保持原来的系统 clang
+if [ "${HUTB_UBUNTU_2404:-0}" = "1" ]; then
+  export CC="${HUTB_UE4_BIN}/clang"
+  export CXX="${HUTB_UE4_BIN}/clang++"
+  export PATH="${HUTB_UE4_BIN}:/usr/bin:/bin:$PATH"
+else
+  export CC=/usr/bin/clang
+  export CXX=/usr/bin/clang++
+  export PATH=/usr/bin:/bin:$PATH
+fi
 
 echo $PATH
 #read -p "Press Enter to continue..."
@@ -82,6 +90,25 @@ unset LLVM_LIBPATH
 
 export CXXFLAGS="-std=c++14 -stdlib=libc++"
 export LDFLAGS="-stdlib=libc++"
+
+# Ubuntu 24.04：系统 libc++ 是 18 版，而引擎与依赖库必须统一用自带的 libc++10，
+# 这里补上头文件、库路径与 sysroot；其它系统这两个变量为空，命令与原来完全一致。
+# 注意：LDFLAGS 不能带 --sysroot，否则 libpng 之类的 C 库找不到系统的 zlib。
+HUTB_LIBCXX_FLAGS=""
+HUTB_LIBCXX_LDFLAGS=""
+HUTB_CSTDINT_FLAG=""
+if [ "${HUTB_UBUNTU_2404:-0}" = "1" ]; then
+  export LLVM_INCLUDE="${HUTB_LIBCXX_INC}"
+  export LLVM_LIBPATH="${HUTB_LIBCXX_LIB}"
+  export UNREAL_HOSTED_CFLAGS="--sysroot=${HUTB_UE4_SDK}"
+  export CXXFLAGS="${CXXFLAGS} -isystem ${LLVM_INCLUDE} -L${LLVM_LIBPATH} ${UNREAL_HOSTED_CFLAGS}"
+  export LDFLAGS="${LDFLAGS} -L${LLVM_LIBPATH} -lpthread"
+  HUTB_LIBCXX_FLAGS="-isystem ${LLVM_INCLUDE} ${UNREAL_HOSTED_CFLAGS} -L${LLVM_LIBPATH} -lpthread"
+  HUTB_LIBCXX_LDFLAGS="${UNREAL_HOSTED_CFLAGS} -L${LLVM_LIBPATH} -lpthread"
+  # proj 7.2.1 的源码没有显式 include <cstdint>：20.04 靠 libstdc++ 的间接包含能过，
+  # 24.04 的 libstdc++13 不再间接带出 std::int64_t
+  HUTB_CSTDINT_FLAG="-include cstdint"
+fi
 
 # ==============================================================================
 # -- Generate CMake toolchains -------------------------------------------------
@@ -435,7 +462,7 @@ else
   pushd ${RECAST_BASENAME}-build >/dev/null
 
   cmake -G "Ninja" \
-      -DCMAKE_CXX_FLAGS="-std=c++14 -stdlib=libc++ -fPIC" \
+      -DCMAKE_CXX_FLAGS="-std=c++14 -stdlib=libc++ -fPIC ${HUTB_LIBCXX_FLAGS}" \
       -DCMAKE_INSTALL_PREFIX="../${RECAST_BASENAME}-install" \
       -DRECASTNAVIGATION_DEMO=False \
       -DRECASTNAVIGATION_TEST=False \
@@ -584,9 +611,9 @@ else
   pushd ${XERCESC_SRC_DIR}/build >/dev/null
 
   cmake -G "Ninja" \
-      -DCMAKE_CXX_FLAGS="-std=c++14 -stdlib=libc++ -fPIC -w" \
+      -DCMAKE_CXX_FLAGS="-std=c++14 -stdlib=libc++ -fPIC -w ${HUTB_LIBCXX_FLAGS}" \
       -DCMAKE_INSTALL_PREFIX="../../${XERCESC_INSTALL_SERVER_DIR}" \
-      -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++ -lc++abi" \
+      -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++ -lc++abi ${HUTB_LIBCXX_LDFLAGS}" \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_SHARED_LIBS=OFF \
       -Dtranscoder=gnuiconv \
@@ -781,7 +808,14 @@ else
   log "Retrieving PROJ"
 
   start=$(date +%s)
-  wget ${PROJ_REPO}
+  # download.osgeo.org 经常限速并截断（tar 报 unexpected end of file）：
+  # 优先用本机 ci-assets 里预置的完整包，缺失时才回退网络下载
+  PROJ_CACHE_DIR="${PROJ_CACHE_DIR:-$HOME/ci-assets}"
+  if [ -f "${PROJ_CACHE_DIR}/${PROJ_TAR}" ]; then
+    cp -f "${PROJ_CACHE_DIR}/${PROJ_TAR}" .
+  else
+    wget ${PROJ_REPO}
+  fi
   end=$(date +%s)
   echo "Elapsed Time: $(($end-$start)) seconds"
 
@@ -799,7 +833,7 @@ else
   pushd ${PROJ_SRC_DIR}/build >/dev/null
 
   cmake -G "Ninja" .. \
-      -DCMAKE_CXX_FLAGS="-std=c++14 -fPIC" \
+      -DCMAKE_CXX_FLAGS="-std=c++14 -fPIC ${HUTB_CSTDINT_FLAG}" \
       -DSQLITE3_INCLUDE_DIR=${SQLITE_INCLUDE_DIR} -DSQLITE3_LIBRARY=${SQLITE_LIB} \
       -DEXE_SQLITE3=${SQLITE_EXE} \
       -DENABLE_TIFF=OFF -DENABLE_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DBUILD_PROJSYNC=OFF \
@@ -817,7 +851,7 @@ else
   pushd ${PROJ_SRC_DIR}/build >/dev/null
 
   cmake -G "Ninja" .. \
-      -DCMAKE_CXX_FLAGS="-std=c++14 -fPIC -stdlib=libc++ -I${LLVM_INCLUDE} -Wl,-L${LLVM_LIBPATH}"  \
+      -DCMAKE_CXX_FLAGS="-std=c++14 -fPIC -stdlib=libc++ -I${LLVM_INCLUDE} -Wl,-L${LLVM_LIBPATH} ${HUTB_LIBCXX_FLAGS} ${HUTB_CSTDINT_FLAG}"  \
       -DSQLITE3_INCLUDE_DIR=${SQLITE_INCLUDE_DIR} -DSQLITE3_LIBRARY=${SQLITE_LIB} \
       -DEXE_SQLITE3=${SQLITE_EXE} \
       -DENABLE_TIFF=OFF -DENABLE_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DBUILD_PROJSYNC=OFF \

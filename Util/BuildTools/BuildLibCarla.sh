@@ -90,6 +90,12 @@ done
 
 source $(dirname "$0")/Environment.sh
 
+# Ubuntu 24.04：预编译的 gtest 依赖新版 glibc / 系统 libc++，CI 不需要 LibCarla 单测
+if [ "${HUTB_UBUNTU_2404:-0}" = "1" ] && [ -z "${LIBCARLA_BUILD_TEST:-}" ]; then
+  LIBCARLA_BUILD_TEST=OFF
+fi
+LIBCARLA_BUILD_TEST="${LIBCARLA_BUILD_TEST:-ON}"
+
 function get_source_code_checksum {
   local EXCLUDE='*__pycache__*'
   find "${LIBCARLA_ROOT_FOLDER}"/* \! -path "${EXCLUDE}" -print0 | sha1sum | awk '{print $1}'
@@ -190,7 +196,7 @@ function build_libcarla {
         -DLIBCARLA_BUILD_RELEASE=${M_RELEASE} \
         -DCMAKE_TOOLCHAIN_FILE=${M_TOOLCHAIN} \
         -DCMAKE_INSTALL_PREFIX=${M_INSTALL_FOLDER} \
-        -DLIBCARLA_BUILD_TEST=ON \
+        -DLIBCARLA_BUILD_TEST=${LIBCARLA_BUILD_TEST} \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
         ${CMAKE_EXTRA_OPTIONS} \
         ${CARLA_ROOT_FOLDER}
