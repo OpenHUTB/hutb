@@ -6,3 +6,5 @@ nose2
 backports.weakref
 backports.ssl_match_hostname
 pyzmq
+# course 冒烟测试所需（Drive.py 直接 import matplotlib）
+matplotlib<3.9
