@@ -473,7 +473,7 @@ if ${MUJOCO_PD_PACKAGED_TESTS} ; then
     pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
       if ! ${CONDA_PY} -m unittest -v test_packaged_g1_pd ; then
         popd >/dev/null
-        stop_unreal_service
+        fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
         fatal_error "Packaged MuJoCo G1 PD tests failed (Python ${PY_VERSION}). Server log: ${MJ_SERVER_LOG}"
       fi
     popd >/dev/null
@@ -513,23 +513,24 @@ if ${MUJOCO_PD_PACKAGED_TESTS} ; then
         log "Running packaged MuJoCo G1 walk test for Python ${WALK_LABEL} with ${WALK_PY}..."
       fi
       # 行走会移动 G1，每个版本前重启服务器确保从出生站姿开始。
-      restart_unreal_service
+      # $3 传空保持默认 Town10HD，避免 restart_unreal_service 默认加载 Town03。
+      restart_unreal_service "" 3654 ""
       for _ in $(seq 1 60) ; do
-        fuser -n tcp "${URLAB_ZMQ_STATE_PORT}" >/dev/null 2>&1 && break
+        fuser -n tcp 5555 >/dev/null 2>&1 && break
         sleep 2
       done
       sleep 2
       pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
         if ! MUJOCO_WALK_PYTHON="${WALK_PY}" "${WALK_PY}" -m unittest -v test_packaged_g1_walk ; then
           popd >/dev/null
-          stop_unreal_service
+          fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
           fatal_error "Packaged MuJoCo G1 walk test failed (Python ${WALK_LABEL}). Server log: ${MJ_SERVER_LOG}"
         fi
       popd >/dev/null
     done
   fi
 
-  stop_unreal_service
+  fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
 fi
 
 # ==============================================================================
