@@ -55,7 +55,7 @@ echo !path!
 
 
 rem conda env list
-for /l %%i in (14,-1,7) do (
+for /l %%i in (15,-1,7) do (
     :: offline resource: https://repo.anaconda.com/pkgs/main/win-64/
     echo "If conda virtual environment hutb_3.%%i already exists, delete it"
     call conda remove -n hutb_3.%%i --all --yes
@@ -83,9 +83,9 @@ for /l %%i in (14,-1,7) do (
         "& %conda_root%shell\condabin\conda-hook.ps1 ; conda activate %conda_root% ";^
         conda activate hutb_3.%%i;^
         python --version;^
-        pip install -r %hutb_root%\PythonAPI\requirements_hutb_3.7-14.txt -i http://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com;^
+        pip install -r %hutb_root%\PythonAPI\test\requirements.txt -i http://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com;^
         pip list;^
         exit 0;
 )
 
-echo Finished creating conda environments for Python 3.7 to 3.14.
+echo Finished creating conda environments for Python 3.7 to 3.15.
