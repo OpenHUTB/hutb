@@ -13,7 +13,7 @@ from DReyeVR_utils import find_ego_vehicle, DReyeVRSensor
 
 # 指定 CARLA 服务器的 IP 地址和端口号
 CARLA_SERVER_IP = "localhost"
-CARLA_SERVER_PORT = int(os.environ.get("CARLA_RPC_PORT", "3654"))
+CARLA_SERVER_PORT = 3654
 client = carla.Client(CARLA_SERVER_IP, CARLA_SERVER_PORT)
 world = client.get_world()
 

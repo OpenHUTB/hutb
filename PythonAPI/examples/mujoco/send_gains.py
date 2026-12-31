@@ -30,7 +30,6 @@ URLab_Bridge/src/urlab_policy/unreal_env.py::send_gains 是等价的库内接口
 import argparse
 import ctypes as C
 import json
-import os
 import struct
 import sys
 import time
@@ -45,8 +44,8 @@ DEFAULT_LIBZMQ = (REPO_ROOT / "Unreal" / "CarlaUE4" / "Plugins" /
                   "UnrealRoboticsLab" / "third_party" / "install" /
                   "libzmq" / "lib" / "libzmq.so.5")
 
-STATE_ENDPOINT = f"tcp://127.0.0.1:{os.environ.get('URLAB_ZMQ_STATE_PORT', '5555')}"
-CONTROL_ENDPOINT = f"tcp://127.0.0.1:{os.environ.get('URLAB_ZMQ_CONTROL_PORT', '5556')}"
+STATE_ENDPOINT = "tcp://127.0.0.1:5555"
+CONTROL_ENDPOINT = "tcp://127.0.0.1:5556"
 
 ZMQ_PUB = 1
 ZMQ_SUB = 2

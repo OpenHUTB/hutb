@@ -8,10 +8,8 @@ import unittest
 
 import carla
 import time
-import os
 
-# 端口可通过环境变量覆盖，便于 CI 与本地模拟器使用不同端口段并行运行。
-TESTING_ADDRESS = ('localhost', int(os.environ.get('CARLA_RPC_PORT', '3654')))
+TESTING_ADDRESS = ('localhost', 3654)
 VEHICLE_VEHICLES_EXCLUDE_FROM_OLD_TOWNS = ['vehicle.mitsubishi.fusorosa', 'vehicle.carlamotors.european_hgv', 'vehicle.carlamotors.firetruck']
 
 class SmokeTest(unittest.TestCase):

@@ -21,7 +21,6 @@
 // CoACD (MIT), and libzmq (MPL 2.0). See ThirdPartyNotices.txt for details.
 
 #include "MuJoCo/Components/Sensors/MjCamera.h"
-#include "HAL/PlatformMisc.h"
 #include "MuJoCo/Core/AMjManager.h"
 #include "MuJoCo/Core/MjDebugVisualizer.h"
 #include "MuJoCo/Net/MjNetworkManager.h"
@@ -77,17 +76,6 @@ bool FCameraZmqWorker::Init()
         {
             Port = FCString::Atoi(*Right);
             BaseAddr = Left + TEXT(":");
-        }
-    }
-
-    // 允许通过环境变量指定相机 ZMQ 起始端口，便于本机多实例 / CI 与本地并行运行。
-    const FString CameraPortOverride = FPlatformMisc::GetEnvironmentVariable(TEXT("URLAB_ZMQ_CAMERA_PORT"));
-    if (!CameraPortOverride.IsEmpty())
-    {
-        const int32 OverridePort = FCString::Atoi(*CameraPortOverride);
-        if (OverridePort > 0)
-        {
-            Port = OverridePort;
         }
     }
 

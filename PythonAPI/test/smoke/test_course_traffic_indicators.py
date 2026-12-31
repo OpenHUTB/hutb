@@ -22,8 +22,7 @@ class TestCourseTrafficIndicators(SmokeTest):
         # traffic_indicators.py 是常驻循环，跑满超时被 kill 视为通过；
         # 提前退出则要求退出码为 0，否则把输出带进断言方便定位。
         proc = subprocess.Popen(
-            [sys.executable, script, "--port",
-             os.environ.get("CARLA_RPC_PORT", "3654")],
+            [sys.executable, script, "--port", "3654"],
             cwd=COURSE_DIR,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT)
