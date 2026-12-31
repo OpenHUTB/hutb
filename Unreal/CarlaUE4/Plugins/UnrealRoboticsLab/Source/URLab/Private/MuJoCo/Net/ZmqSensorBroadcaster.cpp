@@ -21,6 +21,7 @@
 // CoACD (MIT), and libzmq (MPL 2.0). See ThirdPartyNotices.txt for details.
 
 #include "MuJoCo/Net/ZmqSensorBroadcaster.h"
+#include "HAL/PlatformMisc.h"
 #include "zmq.h"
 #include "MuJoCo/Core/MjArticulation.h"
 #include "MuJoCo/Core/AMjManager.h"
@@ -97,11 +98,19 @@ void UZmqSensorBroadcaster::BuildBroadcastCacheGameThread()
 
 void UZmqSensorBroadcaster::InitZmq()
 {
-	if (bIsInitialized) return;
+	if (bIsInitialized || bInitFailed) return;
+
+	// 允许通过环境变量改端口，便于本机多实例 / CI 与本地并行运行。
+	const FString PortOverride = FPlatformMisc::GetEnvironmentVariable(TEXT("URLAB_ZMQ_STATE_PORT"));
+	if (!PortOverride.IsEmpty())
+	{
+		const int32 Port = FCString::Atoi(*PortOverride);
+		if (Port > 0) ZmqEndpoint = FString::Printf(TEXT("tcp://*:%d"), Port);
+	}
 
 	ZmqContext = zmq_ctx_new();
 	ZmqPublisher = zmq_socket(ZmqContext, ZMQ_PUB);
-	
+
 	int rc = zmq_bind(ZmqPublisher, TCHAR_TO_UTF8(*ZmqEndpoint));
 	if (rc == 0)
 	{
@@ -116,6 +125,13 @@ void UZmqSensorBroadcaster::InitZmq()
 			GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Red,
 			    FString::Printf(TEXT("URLab: ZMQ bind failed on %s — check for port conflicts"), *ZmqEndpoint));
 		}
+		// PostStep 每个物理步都会尝试 InitZmq；绑定失败后标记为不再重试，
+		// 否则会每步重复建/丢 zmq 上下文并刷屏日志。
+		bInitFailed = true;
+		zmq_close(ZmqPublisher);
+		zmq_ctx_term(ZmqContext);
+		ZmqPublisher = nullptr;
+		ZmqContext = nullptr;
 	}
 }
 
@@ -140,7 +156,7 @@ void UZmqSensorBroadcaster::PostStep(mjModel* m, mjData* d)
 
 	if (!bIsInitialized)
 	{
-		InitZmq(); // Try lazy init
+		if (!bInitFailed) InitZmq(); // Try lazy init
 		if (!bIsInitialized) return;
 	}
 

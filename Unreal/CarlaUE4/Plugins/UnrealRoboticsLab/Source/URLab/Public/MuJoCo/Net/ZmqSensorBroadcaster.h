@@ -60,6 +60,8 @@ private:
 	void* ZmqContext = nullptr;
 	void* ZmqPublisher = nullptr;
 	int32 FrameCounter = 0;
+	/** 端口绑定失败后不再重试，避免物理线程每个 step 刷屏并泄漏 zmq 上下文。 */
+	bool bInitFailed = false;
 
 	/** Per-articulation snapshot built once on the game thread and read
 	 *  repeatedly from the physics thread in PostStep. Iterating

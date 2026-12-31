@@ -46,11 +46,54 @@ MUJOCO_PD_PACKAGED_TESTS=false
 MEASURE_TIME=true
 UPLOAD_DOWNLOAD=false
 
+# 线上 CI 与线下本机使用不同端口段，避免同机并行时互相抢占 / 互杀：
+#   CI（GITHUB_ACTIONS=true）  ：CARLA 3754 / URLAB ZMQ 5755-5757 / 相机 5758 / AirSim 42551
+#   线下本机默认                ：CARLA 3654 / URLAB ZMQ 5555-5557 / 相机 5558 / AirSim 41451
+#   线下并行检查（with-hdd4-check.sh）：CARLA 3655 / URLAB ZMQ 5655-5657 / 相机 5658 / AirSim 41551
+# 下面所有端口都可用同名环境变量显式覆盖。
+if [ "${GITHUB_ACTIONS:-}" = "true" ] || [ "${HUTB_CI_PORTS:-0}" = "1" ]; then
+  _DEFAULT_CARLA_RPC_PORT=3754
+  _DEFAULT_ZMQ_STATE_PORT=5755
+  _DEFAULT_ZMQ_CONTROL_PORT=5756
+  _DEFAULT_ZMQ_INFO_PORT=5757
+  _DEFAULT_ZMQ_CAMERA_PORT=5758
+  _DEFAULT_AIRSIM_RPC_PORT=42551
+else
+  _DEFAULT_CARLA_RPC_PORT=3654
+  _DEFAULT_ZMQ_STATE_PORT=5555
+  _DEFAULT_ZMQ_CONTROL_PORT=5556
+  _DEFAULT_ZMQ_INFO_PORT=5557
+  _DEFAULT_ZMQ_CAMERA_PORT=5558
+  _DEFAULT_AIRSIM_RPC_PORT=41451
+fi
+CARLA_RPC_PORT="${CARLA_RPC_PORT:-${_DEFAULT_CARLA_RPC_PORT}}"
+URLAB_ZMQ_STATE_PORT="${URLAB_ZMQ_STATE_PORT:-${MUJOCO_ZMQ_STATE_PORT:-${_DEFAULT_ZMQ_STATE_PORT}}}"
+URLAB_ZMQ_CONTROL_PORT="${URLAB_ZMQ_CONTROL_PORT:-${MUJOCO_ZMQ_CONTROL_PORT:-${_DEFAULT_ZMQ_CONTROL_PORT}}}"
+URLAB_ZMQ_INFO_PORT="${URLAB_ZMQ_INFO_PORT:-${MUJOCO_ZMQ_INFO_PORT:-$((URLAB_ZMQ_CONTROL_PORT + 1))}}"
+MUJOCO_ZMQ_STATE_PORT="${URLAB_ZMQ_STATE_PORT}"
+MUJOCO_ZMQ_CONTROL_PORT="${URLAB_ZMQ_CONTROL_PORT}"
+MUJOCO_ZMQ_INFO_PORT="${URLAB_ZMQ_INFO_PORT}"
+URLAB_ZMQ_CAMERA_PORT="${URLAB_ZMQ_CAMERA_PORT:-${_DEFAULT_ZMQ_CAMERA_PORT}}"
+AIRSIM_RPC_PORT="${AIRSIM_RPC_PORT:-${_DEFAULT_AIRSIM_RPC_PORT}}"
+export CARLA_RPC_PORT MUJOCO_ZMQ_STATE_PORT MUJOCO_ZMQ_CONTROL_PORT MUJOCO_ZMQ_INFO_PORT
+export URLAB_ZMQ_STATE_PORT URLAB_ZMQ_CONTROL_PORT URLAB_ZMQ_INFO_PORT URLAB_ZMQ_CAMERA_PORT
+export AIRSIM_RPC_PORT
+
 OPTS=`getopt -o h --long help,gdb,xml,gtest_args:,all,libcarla-release,libcarla-debug,python-api,smoke,air,vr,mujoco,upload,debug,benchmark,python-version:, -n 'parse-options' -- "$@"`
 
 eval set -- "$OPTS"
 
 source $(dirname "$0")/Environment.sh
+
+# CI 使用独立的 AirSim 端口配置（42551/42552），避免和本机编辑器的 41451 冲突；
+# 本地可由 with-hdd4-check.sh 设置 AIRSIM_SETTINGS 指向自己的 settings.json。
+if [ -z "${AIRSIM_SETTINGS:-}" ] && { [ "${GITHUB_ACTIONS:-}" = "true" ] || [ "${HUTB_CI_PORTS:-0}" = "1" ]; } ; then
+  _CI_AIRSIM_SETTINGS="${CARLA_BUILD_TOOLS_FOLDER}/AirSim_settings_ci.json"
+  if [ -f "${_CI_AIRSIM_SETTINGS}" ] ; then
+    AIRSIM_SETTINGS="${_CI_AIRSIM_SETTINGS}"
+  fi
+fi
+export AIRSIM_SETTINGS="${AIRSIM_SETTINGS:-}"
 
 if [ -f "${CARLA_ROOT_FOLDER}/.gtest" ]; then
   GTEST_ARGS=`sed -e 's/#.*$//g' ${CARLA_ROOT_FOLDER}/.gtest | sed -e '/^[[:space:]]*$/!s/^/--/g' | sed -e ':a;N;$!ba;s/\n/ /g'`
@@ -307,7 +350,7 @@ fi
 # 卡在 GPU 上的进程（D 状态）对 SIGTERM 无反应，必须 -9，并等端口真正释放，
 # 否则下一个用例会 bind 失败，或者连到还没死透的旧进程继续超时。
 function kill_unreal_service {
-  fuser -k 3654/tcp 2>/dev/null || true
+  fuser -k "${CARLA_RPC_PORT}/tcp" 2>/dev/null || true
   if [[ -n "${EXE_DIR}" ]] ; then
     pkill -9 -f "${EXE_DIR}/.*CarlaUE4-Linux-Shipping" 2>/dev/null || true
     pkill -9 -f "${EXE_DIR}/CarlaUE4.sh" 2>/dev/null || true
@@ -315,32 +358,37 @@ function kill_unreal_service {
     pkill -9 -f "CarlaUE4-Linux-Shipping" 2>/dev/null || true
   fi
   for _ in $(seq 1 30) ; do
-    fuser -n tcp 3654 >/dev/null 2>&1 || return 0
+    fuser -n tcp "${CARLA_RPC_PORT}" >/dev/null 2>&1 || return 0
     sleep 2
   done
-  log "warning: 3654 端口 60 秒内未释放，可能有卡死的模拟器进程残留"
+  log "warning: ${CARLA_RPC_PORT} 端口 60 秒内未释放，可能有卡死的模拟器进程残留"
 }
 
 function restart_unreal_service {
   # $1: 额外的 UE 命令行参数（默认无）
-  # $2: 启动后等待的端口（默认 CARLA RPC 3654；打包 MuJoCo 测试等 ZMQ 5555）
+  # $2: 启动后等待的端口（默认 CARLA RPC ${CARLA_RPC_PORT}；打包 MuJoCo 测试等 ZMQ state）
   # $3: 端口就绪后加载的地图（默认 Town03；MuJoCo 打包测试传空串，沿用默认 Town10HD）
   local EXTRA_ARGS="${1:-}"
-  local WAIT_PORT="${2:-3654}"
+  local WAIT_PORT="${2:-${CARLA_RPC_PORT}}"
   local LOAD_MAP="${3-Town03}"
-  # 杀掉占用 3654 端口的旧服务进程（对应 bat 的 netstat + taskkill），
+  local AIRSIM_ARGS=""
+  if [[ -n "${AIRSIM_SETTINGS:-}" && -f "${AIRSIM_SETTINGS}" ]]; then
+    # 打包版 AirSim 只认命令行最后的 "--settings <文件>"（双横线+空格）
+    AIRSIM_ARGS="--settings ${AIRSIM_SETTINGS}"
+  fi
+  # 杀掉占用 CARLA_RPC_PORT 端口的旧服务进程（对应 bat 的 netstat + taskkill），
   # 并等端口真正释放，避免下一个用例 bind 失败
   kill_unreal_service
   if ${MUJOCO_PD_PACKAGED_TESTS}; then
-    fuser -k 5555/tcp 5556/tcp 2>/dev/null || true
+    fuser -k "${MUJOCO_ZMQ_STATE_PORT}/tcp" "${MUJOCO_ZMQ_CONTROL_PORT}/tcp" "${MUJOCO_ZMQ_INFO_PORT}/tcp" 2>/dev/null || true
   fi
   pushd "${EXE_DIR}" >/dev/null
     if ! ${IS_DEBUG} ; then
-      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
-      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} ${EXTRA_ARGS} --carla-rpc-port=${CARLA_RPC_PORT} --carla-streaming-port=0 -nosound ${AIRSIM_ARGS}"
+      nohup ${EXE_PATH} -RenderOffscreen ${HUTB_RENDER_FLAG} ${EXTRA_ARGS} --carla-rpc-port=${CARLA_RPC_PORT} --carla-streaming-port=0 -nosound ${AIRSIM_ARGS} >>"${SERVER_LOG}" 2>&1 &
     else
-      log "Unreal service is launching with command: ${EXE_PATH} ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound"
-      nohup ${EXE_PATH} ${EXTRA_ARGS} --carla-rpc-port=3654 --carla-streaming-port=0 -nosound >>"${SERVER_LOG}" 2>&1 &
+      log "Unreal service is launching with command: ${EXE_PATH} ${EXTRA_ARGS} --carla-rpc-port=${CARLA_RPC_PORT} --carla-streaming-port=0 -nosound ${AIRSIM_ARGS}"
+      nohup ${EXE_PATH} ${EXTRA_ARGS} --carla-rpc-port=${CARLA_RPC_PORT} --carla-streaming-port=0 -nosound ${AIRSIM_ARGS} >>"${SERVER_LOG}" 2>&1 &
     fi
   popd >/dev/null
   # 等测试端口就绪再开跑（对应 bat 的 timeout /t 10）
@@ -355,7 +403,7 @@ function restart_unreal_service {
   # （旧版一次性会话靠上一个用例 tearDown 里的 load_world("Town03") 隐式切回）。
   # LOAD_MAP 为空则跳过（MuJoCo 打包测试直接跑默认 Town10HD）。
   if [[ -n "${LOAD_MAP}" && -n "${CONDA_PY:-}" ]] ; then
-    ${CONDA_PY} -c "import carla; c = carla.Client('127.0.0.1', 3654); c.set_timeout(60.0); c.load_world('${LOAD_MAP}')" \
+    ${CONDA_PY} -c "import carla; c = carla.Client('127.0.0.1', ${CARLA_RPC_PORT}); c.set_timeout(60.0); c.load_world('${LOAD_MAP}')" \
       || log "warning: load_world(${LOAD_MAP}) failed"
   fi
 }
@@ -440,7 +488,7 @@ if ${AIR_TESTS} ; then
     log "Running Carla-Air Python API for Python ${PY_VERSION} example tests."
     # 与 bat 相同跑 4 个脚本；失败即中止
     for SCRIPT in 01_hello_world.py 02_weather_control.py ; do
-      ${CONDA_PY} ${SCRIPT} --port 3654 || fatal_error "Carla-Air example test failed: ${SCRIPT} (Python ${PY_VERSION})."
+      ${CONDA_PY} ${SCRIPT} --port ${CARLA_RPC_PORT} || fatal_error "Carla-Air example test failed: ${SCRIPT} (Python ${PY_VERSION})."
     done
     log "Finished Carla-Air Python API for Python ${PY_VERSION} example tests."
   done
@@ -458,11 +506,11 @@ if ${MUJOCO_PD_PACKAGED_TESTS} ; then
   ls -1t "${CHECK_LOG_DIR}"/CarlaUE4_mujoco_pd_packaged_*.log 2>/dev/null | tail -n +21 | xargs -r rm -f || true
 
   # 打包版默认打开 Town10HD；测试直接在该地图中运行，不需要切图（$3 传空）。
-  restart_unreal_service "" 3654 ""
+  restart_unreal_service "" "${CARLA_RPC_PORT}" ""
 
-  # 等待地图加载后 AAMjManager 启动 ZMQ 5555。
+  # 等待地图加载后 AAMjManager 启动 ZMQ state 端口。
   for _ in $(seq 1 60) ; do
-    fuser -n tcp 5555 >/dev/null 2>&1 && break
+    fuser -n tcp "${MUJOCO_ZMQ_STATE_PORT}" >/dev/null 2>&1 && break
     sleep 2
   done
   sleep 2
@@ -473,7 +521,7 @@ if ${MUJOCO_PD_PACKAGED_TESTS} ; then
     pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
       if ! ${CONDA_PY} -m unittest -v test_packaged_g1_pd ; then
         popd >/dev/null
-        fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
+        fuser -k "${CARLA_RPC_PORT}/tcp" "${MUJOCO_ZMQ_STATE_PORT}/tcp" "${MUJOCO_ZMQ_CONTROL_PORT}/tcp" "${MUJOCO_ZMQ_INFO_PORT}/tcp" 2>/dev/null || true
         fatal_error "Packaged MuJoCo G1 PD tests failed (Python ${PY_VERSION}). Server log: ${MJ_SERVER_LOG}"
       fi
     popd >/dev/null
@@ -514,23 +562,23 @@ if ${MUJOCO_PD_PACKAGED_TESTS} ; then
       fi
       # 行走会移动 G1，每个版本前重启服务器确保从出生站姿开始。
       # $3 传空保持默认 Town10HD，避免 restart_unreal_service 默认加载 Town03。
-      restart_unreal_service "" 3654 ""
+      restart_unreal_service "" "${CARLA_RPC_PORT}" ""
       for _ in $(seq 1 60) ; do
-        fuser -n tcp 5555 >/dev/null 2>&1 && break
+        fuser -n tcp "${MUJOCO_ZMQ_STATE_PORT}" >/dev/null 2>&1 && break
         sleep 2
       done
       sleep 2
       pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
         if ! MUJOCO_WALK_PYTHON="${WALK_PY}" "${WALK_PY}" -m unittest -v test_packaged_g1_walk ; then
           popd >/dev/null
-          fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
+          fuser -k "${CARLA_RPC_PORT}/tcp" "${MUJOCO_ZMQ_STATE_PORT}/tcp" "${MUJOCO_ZMQ_CONTROL_PORT}/tcp" "${MUJOCO_ZMQ_INFO_PORT}/tcp" 2>/dev/null || true
           fatal_error "Packaged MuJoCo G1 walk test failed (Python ${WALK_LABEL}). Server log: ${MJ_SERVER_LOG}"
         fi
       popd >/dev/null
     done
   fi
 
-  fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
+  fuser -k "${CARLA_RPC_PORT}/tcp" "${MUJOCO_ZMQ_STATE_PORT}/tcp" "${MUJOCO_ZMQ_CONTROL_PORT}/tcp" "${MUJOCO_ZMQ_INFO_PORT}/tcp" 2>/dev/null || true
 fi
 
 # ==============================================================================
@@ -662,7 +710,7 @@ if ${VR_TESTS} ; then
     # 等服务就绪（对应 bat 的 timeout /t 10）
     sleep 10
     log "Switch to VR mode..."
-    ${CONDA_PY} ${CARLA_PYTHONAPI_ROOT_FOLDER}/util/config.py -p 3654 --map "Town10HD?GAME=VR"
+    ${CONDA_PY} ${CARLA_PYTHONAPI_ROOT_FOLDER}/util/config.py -p ${CARLA_RPC_PORT} --map "Town10HD?GAME=VR"
     ${CONDA_PY} ./function/test_VR_diagram_mode.py || fatal_error "VR test failed (Python ${PY_VERSION})."
   done
   popd >/dev/null
@@ -681,7 +729,7 @@ fi
 # 否则可能没有测试任务被杀掉）
 sleep 10
 log "Killing Unreal service process after test..."
-fuser -k 3654/tcp 2>/dev/null || pkill -f "CarlaUE4.sh" 2>/dev/null || true
+fuser -k "${CARLA_RPC_PORT}/tcp" 2>/dev/null || true
 
 T_END_OVERALL=$(date +%s)
 if ${MEASURE_TIME} ; then

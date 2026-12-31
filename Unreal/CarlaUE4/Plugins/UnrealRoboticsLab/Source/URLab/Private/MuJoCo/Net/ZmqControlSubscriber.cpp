@@ -21,6 +21,7 @@
 // CoACD (MIT), and libzmq (MPL 2.0). See ThirdPartyNotices.txt for details.
 
 #include "MuJoCo/Net/ZmqControlSubscriber.h"
+#include "HAL/PlatformMisc.h"
 #include "MuJoCo/Core/MjArticulation.h"
 #include "MuJoCo/Core/AMjManager.h"
 #include "MuJoCo/Net/MjNetworkManager.h"
@@ -42,6 +43,17 @@ UZmqControlSubscriber::UZmqControlSubscriber()
 void UZmqControlSubscriber::InitZmq()
 {
 	if (bIsInitialized) return;
+
+	// 允许通过环境变量改端口，便于本机多实例 / CI 与本地并行运行。
+	auto ApplyPortOverride = [](const TCHAR* EnvName, FString& Endpoint)
+	{
+		const FString PortOverride = FPlatformMisc::GetEnvironmentVariable(EnvName);
+		if (PortOverride.IsEmpty()) return;
+		const int32 Port = FCString::Atoi(*PortOverride);
+		if (Port > 0) Endpoint = FString::Printf(TEXT("tcp://*:%d"), Port);
+	};
+	ApplyPortOverride(TEXT("URLAB_ZMQ_CONTROL_PORT"), ControlEndpoint);
+	ApplyPortOverride(TEXT("URLAB_ZMQ_INFO_PORT"), InfoEndpoint);
 
 	ZmqContext = zmq_ctx_new();
 

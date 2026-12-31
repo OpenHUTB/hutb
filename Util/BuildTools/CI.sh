@@ -346,9 +346,9 @@ check() {
   : "${PY_VER:?请先设置 PY_VER}"
 
   cleanup_sim() {
-    pkill -f "CarlaUE4-Linux-Shipping" 2>/dev/null || true
-    sleep 2
-    fuser -k 2000/tcp 3654/tcp 2>/dev/null || true
+    # 只按 CI 端口清理，避免 pkill 误杀同机本地/其他任务的模拟器。
+    local rpc_port="${CARLA_RPC_PORT:-$([ "${GITHUB_ACTIONS:-}" = "true" ] && echo 3754 || echo 3654)}"
+    fuser -k 2000/tcp "${rpc_port}/tcp" 2>/dev/null || true
     sleep 1
   }
 
