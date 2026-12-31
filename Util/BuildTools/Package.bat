@@ -316,17 +316,23 @@ if %DO_COPY_FILES%==true (
     set Mujoco_FILE_NAME=mujoco-3.8.1-windows-x86_64.zip
     :: !! 为延迟变量，执行时才扩展，需要 setlocal enabledelayedexpansion
     set Mujoco_TEMP_FILE_DIR="!XCOPY_FROM!Build\dependencies\Plugins\!Mujoco_FILE_NAME!"
-    set Mujoco_REPO=https://github.com/google-deepmind/mujoco/releases/download/3.8.1/%Mujoco_FILE_NAME%
+    set Mujoco_REPO=https://github.com/google-deepmind/mujoco/releases/download/3.8.1/!Mujoco_FILE_NAME!
 
+    echo %FILE_N% Retrieving Mujoco from !Mujoco_REPO! or !Mujoco_TEMP_FILE_DIR! ...
     if exist "!Mujoco_TEMP_FILE_DIR!" (
         echo "%ProgramW6432%/7-Zip/7z.exe" x "!Mujoco_TEMP_FILE_DIR!" -o"!XCOPY_FROM!Build\dependencies\Plugins\mujoco" -y
         "%ProgramW6432%/7-Zip/7z.exe" x "!Mujoco_TEMP_FILE_DIR!" -o"!XCOPY_FROM!Build\dependencies\Plugins\mujoco" -y
-        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\Plugins\mujoco"                             "!XCOPY_TO!mujoco"
+        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\Plugins\mujoco"                             "!XCOPY_TO!mujoco" >nul
     ) else (
-        echo %FILE_N% Retrieving Mujoco from %Mujoco_REPO% to %Mujoco_TEMP_FILE_DIR% ...
-        powershell -Command "(New-Object System.Net.WebClient).DownloadFile('%Mujoco_REPO%', '%Mujoco_TEMP_FILE_DIR%')"
-        "%ProgramW6432%/7-Zip/7z.exe" x "!XCOPY_FROM!Build\%Mujoco_FILE_NAME%" -o"!XCOPY_FROM!Build\mujoco\" -y
-        echo d | xcopy /y /s "!XCOPY_FROM!Build\mujoco"                             "!XCOPY_TO!mujoco"
+        echo %FILE_N% Retrieving Mujoco from !Mujoco_REPO! to !Mujoco_TEMP_FILE_DIR! ...
+
+        echo powershell -Command "(New-Object System.Net.WebClient).DownloadFile('!Mujoco_REPO!', '!Mujoco_TEMP_FILE_DIR!')"
+        powershell -Command "(New-Object System.Net.WebClient).DownloadFile('!Mujoco_REPO!', '!Mujoco_TEMP_FILE_DIR!')"
+
+        echo Extracting mujoco with command: "%ProgramW6432%/7-Zip/7z.exe" x "!XCOPY_FROM!Build\dependencies\Plugins\!Mujoco_FILE_NAME!" -o"!XCOPY_FROM!Build\dependencies\Plugins\mujoco\" -y
+        "%ProgramW6432%/7-Zip/7z.exe" x "!XCOPY_FROM!Build\dependencies\Plugins\!Mujoco_FILE_NAME!" -o"!XCOPY_FROM!Build\dependencies\Plugins\mujoco\" -y
+        
+        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\Plugins\mujoco"                             "!XCOPY_TO!mujoco"  >nul
     )
 
     :: Package sumo
@@ -335,14 +341,14 @@ if %DO_COPY_FILES%==true (
     if exist "!SUMO_TEMP_FILE_DIR!" (
         echo "%ProgramW6432%/7-Zip/7z.exe" x "!SUMO_TEMP_FILE_DIR!" -o"!XCOPY_FROM!Build\dependencies\Plugins\" -y
         "%ProgramW6432%/7-Zip/7z.exe" x "!SUMO_TEMP_FILE_DIR!" -o"!XCOPY_FROM!Build\dependencies\Plugins\" -y
-        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\Plugins\sumo"                             "!XCOPY_TO!sumo"
+        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\Plugins\sumo"                             "!XCOPY_TO!sumo"  >nul
     )
 
     :: copy DirectX Runtime dll to package
     set DirectX_TEMP_FILE_DIR="!XCOPY_FROM!Build\dependencies\prerequisites\DirectX_Runtime"
     if exist "!DirectX_TEMP_FILE_DIR!" (
         :: 拷贝DirectX Runtime中所有的dll文件到运行exe所需的dll目录下
-        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\prerequisites\DirectX_Runtime\*.dll"      "!XCOPY_TO!CarlaUE4\Binaries\Win64"
+        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\prerequisites\DirectX_Runtime\*.dll"      "!XCOPY_TO!CarlaUE4\Binaries\Win64"  >nul
     )
 
     rem Temporary solution to the problem of background processes not exiting
@@ -364,7 +370,7 @@ if %DO_COPY_FILES%==true (
     :: copy Python environment directory to the package
     set PYTHON_PACKAGE_FILE="!XCOPY_FROM!Build\dependencies\prerequisites\miniconda3\envs\hutb_3.10\"
     if exist "!PYTHON_PACKAGE_FILE!" (
-        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\prerequisites\miniconda3\envs\hutb_3.10"      "!XCOPY_TO!Python"
+        echo d | xcopy /y /s "!XCOPY_FROM!Build\dependencies\prerequisites\miniconda3\envs\hutb_3.10"      "!XCOPY_TO!Python"  >nul
     )
 )
 call :get_current_time_in_seconds T_END_DO_COPY_FILES
