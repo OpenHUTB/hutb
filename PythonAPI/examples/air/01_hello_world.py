@@ -44,6 +44,7 @@ if enum_certificates is not None:
 import carla
 import airsim
 import argparse
+import os
 
 
 argparser = argparse.ArgumentParser(
@@ -70,7 +71,8 @@ print(f"CARLA connection successful: {world.get_map().name}")
 print(f"Number of available spawn points:{len(world.get_map().get_spawn_points())}")
 
 # 连接 AirSim（空中仿真）
-air = airsim.MultirotorClient(port=41451)
+airsim_port = int(os.environ.get("AIRSIM_RPC_PORT", "41451"))
+air = airsim.MultirotorClient(port=airsim_port)
 air.confirmConnection()
 print("AirSim connection successful: Drone is ready to fly.")
 

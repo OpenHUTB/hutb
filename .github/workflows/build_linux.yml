@@ -63,10 +63,12 @@ jobs:
                     shell: bash  
 
                   - name: retrieve content
-                    run: | 
-                       source ./setEnv64.sh 
-                       source ./Update.sh  
-                    shell: bash 
+                    run: |
+                       source ./setEnv64.sh
+                       # Content 已由 make setup 从腾讯工蜂 Content.git clone 好；
+                       # 不加 --skip-download 时 Update.sh 会去 backblaze 下载官方包
+                       source ./Update.sh --skip-download
+                    shell: bash
                   
                   - name: Fix Windows Compiler Flags and Clean Cache
                     run: |
