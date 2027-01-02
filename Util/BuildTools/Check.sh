@@ -385,6 +385,27 @@ if ! ${IS_DEBUG} ; then
         -i http://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com \
         || log "warning: failed to install test requirements for Python ${PY_VERSION}"
 
+    # 打包版 G1 Python 行走测试依赖 torch / numpy / pyzmq。
+    if ${MUJOCO_PD_PACKAGED_TESTS} ; then
+      if ! ${CONDA_PY} -c "import torch" >/dev/null 2>&1 ; then
+        log "Installing torch (CPU) for Python ${PY_VERSION}."
+        if ! ${CONDA_PY} -m pip install --disable-pip-version-check torch \
+            --index-url https://download.pytorch.org/whl/cpu ; then
+          log "warning: torch install failed; retrying without proxy environment variables..."
+          env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY \
+              -u all_proxy -u ALL_PROXY \
+              ${CONDA_PY} -m pip install --disable-pip-version-check torch \
+              --index-url https://download.pytorch.org/whl/cpu \
+              || log "warning: failed to install torch for Python ${PY_VERSION}"
+        fi
+      fi
+      if ! ${CONDA_PY} -c "import numpy, zmq" >/dev/null 2>&1 ; then
+        log "Installing numpy/pyzmq for Python ${PY_VERSION}."
+        ${CONDA_PY} -m pip install --disable-pip-version-check numpy pyzmq \
+            || log "warning: failed to install numpy/pyzmq for Python ${PY_VERSION}"
+      fi
+    fi
+
     # 包内 whl 命名含版本/平台标签。与 Check.bat 对齐：
     # Python 3.7 的 whl 带 cp37m 标签（cp3X-cp3Xm），其余版本为 cp3X-cp3X；
     # 版本号用通配符匹配（Windows 用 API_VERSION，Linux 侧无此变量）。
@@ -457,6 +478,57 @@ if ${MUJOCO_PD_PACKAGED_TESTS} ; then
       fi
     popd >/dev/null
   done
+
+  # 打包版 G1 Python 行走测试：每个有 torch/numpy/pyzmq 的 Python 版本各跑一次。
+  WALK_PY_LIST=()
+  WALK_VERSION_LIST=()
+  if [[ -n "${MUJOCO_WALK_PYTHON:-}" ]] ; then
+    if [[ -x "${MUJOCO_WALK_PYTHON}" ]] ; then
+      WALK_PY_LIST+=("${MUJOCO_WALK_PYTHON}")
+      WALK_VERSION_LIST+=("custom")
+    else
+      log "warning: MUJOCO_WALK_PYTHON is not executable: ${MUJOCO_WALK_PYTHON}"
+    fi
+  else
+    for PY_VERSION in "${PY_VERSION_LIST[@]}" ; do
+      CANDIDATE=$(get_conda_env_python "${PY_VERSION}" 2>/dev/null || true)
+      if [[ -n "${CANDIDATE}" && -x "${CANDIDATE}" ]] && "${CANDIDATE}" -c "import torch, numpy, zmq" >/dev/null 2>&1 ; then
+        WALK_PY_LIST+=("${CANDIDATE}")
+        WALK_VERSION_LIST+=("${PY_VERSION}")
+      else
+        log "Skipping packaged MuJoCo G1 walk test for Python ${PY_VERSION}: torch/numpy/zmq not available."
+      fi
+    done
+  fi
+
+  if [[ ${#WALK_PY_LIST[@]} -eq 0 ]] ; then
+    log "Skipping packaged MuJoCo G1 walk test: no Python interpreter with torch/numpy/zmq found (set MUJOCO_WALK_PYTHON)."
+  else
+    for WALK_IDX in "${!WALK_PY_LIST[@]}" ; do
+      WALK_PY="${WALK_PY_LIST[$WALK_IDX]}"
+      WALK_LABEL="${WALK_VERSION_LIST[$WALK_IDX]}"
+      if [[ "${WALK_LABEL}" == "custom" ]] ; then
+        log "Running packaged MuJoCo G1 walk test with ${WALK_PY}..."
+      else
+        log "Running packaged MuJoCo G1 walk test for Python ${WALK_LABEL} with ${WALK_PY}..."
+      fi
+      # 行走会移动 G1，每个版本前重启服务器确保从出生站姿开始。
+      # $3 传空保持默认 Town10HD，避免 restart_unreal_service 默认加载 Town03。
+      restart_unreal_service "" 3654 ""
+      for _ in $(seq 1 60) ; do
+        fuser -n tcp 5555 >/dev/null 2>&1 && break
+        sleep 2
+      done
+      sleep 2
+      pushd "${CARLA_PYTHONAPI_ROOT_FOLDER}/test/mujoco" >/dev/null
+        if ! MUJOCO_WALK_PYTHON="${WALK_PY}" "${WALK_PY}" -m unittest -v test_packaged_g1_walk ; then
+          popd >/dev/null
+          fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
+          fatal_error "Packaged MuJoCo G1 walk test failed (Python ${WALK_LABEL}). Server log: ${MJ_SERVER_LOG}"
+        fi
+      popd >/dev/null
+    done
+  fi
 
   fuser -k 3654/tcp 5555/tcp 5556/tcp 2>/dev/null || true
 fi
